@@ -1,5 +1,7 @@
 # Auxiliar PJ
 
+**Navegação** · [Funcionalidades](#funcionalidades) · [Tecnologias e arquitetura](#tecnologias-e-arquitetura) · [Executar localmente](#executar-localmente) · [Código e estudo](docs/ENGENHARIA_REVERSA.md)
+
 Sistema local de gestão financeira para profissionais PJ, freelancers e pequenas empresas, com um módulo legado de controle residencial.
 
 [![CI](https://github.com/juniordev830/auxiliar-NF-pj/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/juniordev830/auxiliar-NF-pj/actions/workflows/ci.yml)
@@ -74,6 +76,12 @@ Abra [http://127.0.0.1:5000/](http://127.0.0.1:5000/) e informe o token de admin
 
 O endpoint [de saúde](http://127.0.0.1:5000/api/health) retorna `{"status":"ok"}` sem autenticação. Para diagnóstico no Windows, execute `scripts\diagnosticar-conexao.cmd` a partir da raiz em outro terminal.
 
+### Atalho de inicialização e recuperação
+
+No Windows, execute `scripts\\iniciar-local.cmd` a partir da raiz, em CMD ou PowerShell. O script verifica o SDK .NET 8, restaura dependências, gera tokens efêmeros e inicia a API sem alterar a política de execução do PowerShell. Consulte o [guia de recuperação](docs/BACKUP_E_RECUPERACAO.md) para fazer backup dos bancos antes de qualquer migração.
+
+O guia também descreve o modo de backup criptografado AES-256-GCM com chave de 32 bytes, guardada separadamente da cópia. A recuperação ocorre em um destino novo, sem substituir automaticamente os bancos originais. Proteja o diretório recuperado, pois seus arquivos ficam em claro. A criptografia de backup não significa que os bancos ativos estejam criptografados.
+
 ## API
 
 Todas as rotas abaixo, exceto saúde, exigem o cabeçalho `Authorization: Bearer <token>`. O token leitor permite GET/HEAD; o administrador permite operações de escrita.
@@ -135,7 +143,7 @@ relatorios/                   # Gerador Python, exemplo e testes
 swift-client/                 # Cliente CLI e testes Swift
 tests/                        # Regressão de atualização SQLite
 scripts/                      # Diagnóstico Windows
-docs/                         # Guia de validação
+docs/                         # Validação, auditoria PJ, segurança e recuperação
 .github/workflows/            # CI
 ```
 
@@ -151,6 +159,12 @@ docs/                         # Guia de validação
 
 ## Próximos passos
 
-Autenticação individual, autorização por empresa e recurso, backup/recuperação, auditoria, testes de integração e revisão de segurança antes de uso profissional. Cadastro de CNPJ, emissão fiscal, impostos e integração bancária são possibilidades futuras, não funcionalidades existentes. Funções fiscais exigem validação contábil.
+Evoluir e validar autenticação individual, autorização por empresa e recurso, procedimentos de backup/recuperação já documentados, auditoria, testes de integração e revisão de segurança antes de uso profissional. Cadastro de CNPJ, emissão fiscal, impostos e integração bancária são possibilidades futuras, não funcionalidades existentes. Funções fiscais exigem validação contábil.
 
 O módulo de relatórios foi incorporado de [relatorio-altomatizado-de-contas-](https://github.com/juniordev830/relatorio-altomatizado-de-contas-), preservando o repositório original.
+
+## Código e roteiro de estudo
+
+Como manter a mesma precisão entre a persistência, os relatórios e o valor apresentado? O [guia de engenharia reversa](docs/ENGENHARIA_REVERSA.md) reúne o mapa dos módulos e uma pergunta técnica baseada no projeto.
+
+Mantido por [João Junior](https://github.com/juniordev830).
