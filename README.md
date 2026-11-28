@@ -1,5 +1,7 @@
 # Auxiliar PJ
 
+**Navegação** · [Funcionalidades](#funcionalidades) · [Tecnologias e arquitetura](#tecnologias-e-arquitetura) · [Executar localmente](#executar-localmente) · [Código e estudo](docs/ENGENHARIA_REVERSA.md)
+
 Sistema local de gestão financeira para profissionais PJ, freelancers e pequenas empresas, com um módulo legado de controle residencial.
 
 [![CI](https://github.com/juniordev830/auxiliar-NF-pj/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/juniordev830/auxiliar-NF-pj/actions/workflows/ci.yml)
@@ -160,3 +162,9 @@ docs/                         # Validação, auditoria PJ, segurança e recupera
 Evoluir e validar autenticação individual, autorização por empresa e recurso, procedimentos de backup/recuperação já documentados, auditoria, testes de integração e revisão de segurança antes de uso profissional. Cadastro de CNPJ, emissão fiscal, impostos e integração bancária são possibilidades futuras, não funcionalidades existentes. Funções fiscais exigem validação contábil.
 
 O módulo de relatórios foi incorporado de [relatorio-altomatizado-de-contas-](https://github.com/juniordev830/relatorio-altomatizado-de-contas-), preservando o repositório original.
+
+## Código e roteiro de estudo
+
+Como manter a mesma precisão entre a persistência, os relatórios e o valor apresentado? O [guia de engenharia reversa](docs/ENGENHARIA_REVERSA.md) reúne o mapa dos módulos e uma pergunta técnica baseada no projeto.
+
+Mantido por [João Junior](https://github.com/juniordev830).
