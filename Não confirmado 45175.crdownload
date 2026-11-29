@@ -1,0 +1,71 @@
+# https://editorconfig.org
+# Garante consistência de encoding, line endings e indentação entre editores.
+
+root = true
+
+# ---------- Padrões globais ----------
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+# ---------- C# / .NET ----------
+[*.cs]
+indent_size = 4
+max_line_length = 120
+dotnet_sort_system_directives_first = true
+csharp_new_line_before_open_brace = all
+csharp_style_namespace_declarations = file_scoped:suggestion
+
+[*.csproj]
+indent_size = 2
+
+[*.sln]
+end_of_line = crlf   # Visual Studio prefere CRLF em .sln
+indent_style = tab
+
+[*.props]
+indent_size = 2
+
+# ---------- Python ----------
+[*.py]
+indent_size = 4
+max_line_length = 100
+
+[*.ipynb]
+indent_size = 4
+
+# ---------- Frontend ----------
+[*.{html,htm,css,scss,js,mjs,cjs,ts}]
+indent_size = 2
+
+[*.json]
+indent_size = 2
+
+# ---------- YAML / GitHub Actions ----------
+[*.{yml,yaml}]
+indent_size = 2
+
+# ---------- Markdown ----------
+[*.md]
+trim_trailing_whitespace = false   # espaço duplo em MD = quebra de linha intencional
+indent_size = 2
+
+# ---------- PowerShell / Shell ----------
+[*.ps1]
+end_of_line = crlf
+indent_size = 4
+
+[*.{sh,bash}]
+end_of_line = lf
+indent_size = 2
+
+[*.{bat,cmd}]
+end_of_line = crlf
+
+# ---------- Makefile / Dockerfile ----------
+[{Makefile,Dockerfile,*.dockerfile}]
+indent_style = tab
