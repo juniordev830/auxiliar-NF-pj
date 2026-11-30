@@ -7,10 +7,12 @@ O projeto inclui API residencial, módulo PJ e gerador Python. Não emite nota f
 1. Siga o [guia rápido](../GUIA_RAPIDO.md) para instalar .NET 8, restaurar dependências, gerar tokens e iniciar o servidor.
 2. Confirme GET http://127.0.0.1:5000/api/health e abra o painel.
 3. Teste uma receita e uma despesa na mesma competência, inclusive saldo negativo e mês vazio.
-4. Marque pagamento, reabra-o, edite e teste vencimentos e paginação. Verifique a exclusão lógica e o histórico via API.
+4. Marque pagamento, reabra-o, edite, duplique um lançamento e cancele uma duplicação antes de salvar. Teste vencimentos e paginação. Verifique a exclusão lógica e o histórico via API.
 5. Exporte CSV e confira os campos Data, Categoria, Valor, Tipo, Descricao, Status, Contraparte, Vencimento e Pagamento.
 6. Verifique acesso anônimo (401), leitura autorizada (200) e tentativa de escrita com leitor (403).
 7. Teste valores inválidos, datas fora do intervalo, categorias vazias e textos com caracteres especiais.
+8. Em instalação local descartável, configure uma credencial individual `read` e outra `admin` conforme o [guia](API_PJ_AUDITORIA.md#credenciais-individuais). Confirme 401 sem credencial, 200 para leitura e 403 para escrita com `read`; confirme que tokens compartilhados deixam de ser aceitos. Revogue uma credencial via `POST /api/session/logout` e confirme 401 no acesso seguinte. Não use credenciais reais nos testes.
+9. Com dois bancos de teste, faça backup, recupere para um diretório novo e compare registros e totais. Repita com criptografia opcional, mantendo a chave fora do Git. Verifique também a recuperação após falhas, conforme o [guia de backup](BACKUP_E_RECUPERACAO.md).
 
 Na raiz, com dependências instaladas:
 
@@ -18,10 +20,13 @@ Na raiz, com dependências instaladas:
 dotnet build ControladorGastos/ControladorGastos.csproj
 python -m pip install -r relatorios/requirements.txt
 python -m pytest relatorios/tests -q
+python tests/test_backup_sqlite.py
+python tests/test_sqlite_upgrade.py
+node --test tests/frontend.test.cjs
 python relatorios/gerar_relatorio.py relatorios/exemplo-pj.csv --saida relatorio-pj.html
 ```
 
-O cliente Swift tem testes próprios: `cd swift-client && swift test` em ambiente Swift compatível.
+O cliente Swift tem testes próprios: `cd swift-client && swift test` em ambiente Swift compatível. `node --test` exige Node.js instalado somente para a regressão JavaScript; Node.js não é necessário para executar a aplicação. Os testes de `tests/test_pj_audit.py` exigem a API local e bancos descartáveis; o [workflow principal](../.github/workflows/ci.yml) prepara esse ambiente.
 
 ## Migrações e regressão
 
@@ -32,8 +37,8 @@ O [workflow principal](../.github/workflows/ci.yml) executa build, auditoria NuG
 ## Pendências antes de produção
 
 - Cobertura de integração mais ampla para operações PJ, paginação e exportação.
-- Identidade individual e autorização por empresa e recurso; não existe isolamento multiusuário.
-- Backup/recuperação automatizados, auditoria, HTTPS, revisão de segurança e retenção de dados.
+- Validar as credenciais individuais já implementadas e adicionar autorização por empresa e recurso; não existe isolamento multiusuário.
+- Agendamento e teste periódico da recuperação; o backup manual já existe e oferece criptografia opcional. Definir retenção de dados, HTTPS e revisão de segurança para qualquer implantação externa.
 - Validação contábil antes de qualquer cadastro fiscal, cálculo de tributos ou emissão de notas.
 
-Para testes de regressão adicionais: `node --test tests/frontend.test.cjs` e `python tests/test_backup_sqlite.py`. A suíte de integração PJ roda no CI com a API local. Consulte [backup](BACKUP_E_RECUPERACAO.md) e [revisão de segurança](REVISAO_SEGURANCA.md).
+A suíte de integração PJ roda no CI com a API local. Os testes JavaScript usam simulações e não substituem uma verificação em navegador real, especialmente para autenticação, edição e duplicação. Consulte [backup](BACKUP_E_RECUPERACAO.md) e [revisão de segurança](REVISAO_SEGURANCA.md).
