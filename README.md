@@ -109,7 +109,9 @@ Consulte os parâmetros, regras e exemplos na [documentação técnica](DOCUMENT
 
 ## Dados e segurança
 
-A aplicação exige dois tokens diferentes, cada um com pelo menos 32 bytes UTF-8, e escuta exclusivamente em 127.0.0.1:5000. Requisições sem token válido retornam 401; um leitor tentando escrever recebe 403. O painel guarda o token apenas em memória, permite sair e limpa a sessão local após 15 minutos sem requisições. Isso não revoga o token do servidor.
+A API escuta exclusivamente em `127.0.0.1:5000` e exige autenticação em todas as rotas `/api`, exceto `/api/health`. No modo local padrão, configure dois tokens compartilhados diferentes, com pelo menos 32 bytes UTF-8: um para leitura e outro para administração. Também é possível configurar [credenciais individuais com papel e validade](docs/API_PJ_AUDITORIA.md#credenciais-individuais); nesse modo, os tokens compartilhados deixam de ser aceitos. Para exigir esse modo mesmo se a lista de credenciais estiver vazia, use `GASTOS_REQUIRE_INDIVIDUAL_CREDENTIALS=true`.
+
+Acesso ausente ou inválido retorna 401; um leitor tentando escrever recebe 403. O painel mantém o token apenas em memória e limpa a sessão local após 15 minutos sem requisições. Sair do painel remove o token do navegador, mas não revoga um token compartilhado. Com credenciais individuais, `POST /api/session/logout` revoga a credencial apresentada; para preservar a revogação após recuperar um banco financeiro antigo, configure um [banco de revogações separado](docs/API_PJ_AUDITORIA.md#revogações-fora-do-backup-financeiro). Os papéis `read` e `admin` ainda não restringem registros por empresa ou proprietário. Não publique a aplicação na internet nem use dados financeiros reais nesta fase.
 
 Os bancos `controlador-gastos.db` e `auxiliar-pj.db` são independentes; não há transferência automática de dados residenciais para PJ. As migrações do EF Core são aplicadas na inicialização. Antes de atualizar, pare o servidor e faça backup dos dois bancos (e de eventuais arquivos auxiliares SQLite); confira os dados após reiniciar. Não exclua o banco para resolver falhas. Use o [guia de backup e recuperação](docs/BACKUP_E_RECUPERACAO.md).
 
@@ -156,10 +158,11 @@ docs/                         # Validação, auditoria PJ, segurança e recupera
 - [Edição e histórico PJ](docs/API_PJ_AUDITORIA.md)
 - [Backup e recuperação](docs/BACKUP_E_RECUPERACAO.md)
 - [Revisão de segurança](docs/REVISAO_SEGURANCA.md)
+- [Credenciais individuais e histórico PJ](docs/API_PJ_AUDITORIA.md)
 
 ## Próximos passos
 
-Evoluir e validar autenticação individual, autorização por empresa e recurso, procedimentos de backup/recuperação já documentados, auditoria, testes de integração e revisão de segurança antes de uso profissional. Cadastro de CNPJ, emissão fiscal, impostos e integração bancária são possibilidades futuras, não funcionalidades existentes. Funções fiscais exigem validação contábil.
+Validar em cenários integrados as credenciais individuais já implementadas, adicionar autorização por empresa e recurso, testar periodicamente os procedimentos de backup e recuperação, ampliar testes de integração e revisar segurança e retenção antes de uso profissional. Cadastro de CNPJ, emissão fiscal, impostos e integração bancária são possibilidades futuras, não funcionalidades existentes. Funções fiscais exigem validação contábil.
 
 O módulo de relatórios foi incorporado de [relatorio-altomatizado-de-contas-](https://github.com/juniordev830/relatorio-altomatizado-de-contas-), preservando o repositório original.
 
