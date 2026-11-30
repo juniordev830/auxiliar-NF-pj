@@ -4,7 +4,8 @@
 
 A aplicação usa ASP.NET Core Minimal APIs em .NET 8. Não há controllers MVC, camada de services separada, frontend React ou servidor Node. O painel PJ em HTML/CSS/JavaScript utiliza fetch e é servido por arquivos estáticos na mesma origem da API.
 
-- [Program.cs](ControladorGastos/Program.cs): inicialização, tokens, migrações, rotas residenciais e health.
+- [Program.cs](ControladorGastos/Program.cs): inicialização, autenticação da API, migrações, rotas residenciais e health.
+- [ApiCredentials.cs](ControladorGastos/PJ/ApiCredentials.cs) e [CredentialRevocations.cs](ControladorGastos/PJ/CredentialRevocations.cs): credenciais individuais, validade e revogação.
 - [AuxiliarPjEndpoints.cs](ControladorGastos/PJ/AuxiliarPjEndpoints.cs): rotas PJ, validações, resumo e CSV.
 - [AuxiliarPjContext.cs](ControladorGastos/PJ/AuxiliarPjContext.cs): modelo PJ, precisão monetária e índice de competência.
 - [ControladorGastosContext.cs](ControladorGastos/Data/ControladorGastosContext.cs): modelo residencial e relacionamento pessoa/transações.
@@ -18,12 +19,15 @@ Siga o [README](README.md) para configurar tokens e executar no Windows ou Linux
 
 | Configuração | Finalidade |
 | --- | --- |
-| GASTOS_READ_TOKEN | Leitura GET/HEAD |
-| GASTOS_ADMIN_TOKEN | Leitura e escrita |
-| ConnectionStrings__DefaultConnection | Conexão SQLite residencial opcional |
-| ConnectionStrings__AuxiliarPj | Conexão SQLite PJ opcional |
+| `GASTOS_READ_TOKEN` | Token compartilhado para leitura GET/HEAD, quando não há credenciais individuais |
+| `GASTOS_ADMIN_TOKEN` | Token compartilhado para leitura e escrita, quando não há credenciais individuais |
+| `GASTOS_CREDENCIAIS__<id>__TokenHash`, `Role`, `ExpiresAt` | Credencial individual com hash SHA-256, papel `read`/`admin` e validade UTC |
+| `GASTOS_REQUIRE_INDIVIDUAL_CREDENTIALS` | Se `true`, impede iniciar sem credenciais individuais |
+| `GASTOS_CREDENTIAL_REVOCATIONS_DB` | Caminho absoluto para revogações persistentes, separado do banco financeiro |
+| `ConnectionStrings__DefaultConnection` | Conexão SQLite residencial opcional |
+| `ConnectionStrings__AuxiliarPj` | Conexão SQLite PJ opcional |
 
-Os tokens são obrigatórios, distintos e têm no mínimo 32 bytes UTF-8. São comparados em tempo constante quando os tamanhos coincidem. O painel não os persiste. O servidor não inicia com configuração inválida.
+Sem credenciais individuais, os dois tokens compartilhados são obrigatórios, diferentes e têm no mínimo 32 bytes UTF-8. Com pelo menos uma credencial individual configurada, os tokens compartilhados deixam de ser aceitos; cada credencial tem papel e validade próprios. O painel não persiste o token. O servidor não inicia com a configuração de acesso inválida. Consulte [formato, rotação e revogação de credenciais](docs/API_PJ_AUDITORIA.md#credenciais-individuais). Nenhum dos dois modos implementa isolamento por empresa ou por recurso.
 
 ## Contrato HTTP
 
@@ -33,11 +37,16 @@ Base: `http://127.0.0.1:5000`. Use JSON e o cabeçalho Authorization: Bearer com
 | --- | --- |
 | 200 | Consulta ou atualização bem-sucedida |
 | 201 | Registro criado |
-| 204 | Exclusão concluída |
+| 204 | Exclusão concluída ou revogação de credencial individual |
 | 400 | Dados ou filtros inválidos |
 | 401 | Token ausente/inválido |
 | 403 | Leitor sem permissão de escrita |
 | 404 | Registro não encontrado nas operações por ID |
+| 409 | Alteração concorrente detectada pelo EF Core |
+
+### Acesso e sessão
+
+Todas as rotas `/api` exigem Bearer, exceto `GET /api/health`. Um leitor pode consultar e um administrador pode escrever. Em modo de credenciais individuais, `POST /api/session/logout` com credencial válida a revoga e retorna 204. Sair do painel remove o token apenas do navegador; tokens compartilhados não são revogados no servidor. A revogação de credenciais individuais é registrada no banco PJ e, se configurado, no banco de revogações externo. O token leitor também pode ler o histórico financeiro. Para preservar revogações ao recuperar um backup antigo, siga o [guia de credenciais](docs/API_PJ_AUDITORIA.md#revogações-fora-do-backup-financeiro).
 
 ### API PJ
 
@@ -118,7 +127,7 @@ Antes de atualizar:
 3. Inicie a versão nova e confira totais, registros e exportações.
 4. Se a migração falhar, preserve os arquivos, consulte os logs e valide a recuperação a partir da cópia. Não apague bancos para tentar corrigir erros.
 
-Não há migração automática entre módulos, backup agendado ou isolamento de dados por empresa. Existe [backup manual e recuperação](docs/BACKUP_E_RECUPERACAO.md).
+Não há migração automática entre módulos, backup agendado ou isolamento de dados por empresa. Existe [backup manual, criptografia opcional e recuperação](docs/BACKUP_E_RECUPERACAO.md).
 
 ## Validação e manutenção
 
@@ -126,4 +135,4 @@ Veja o [guia de validação](docs/GUIA_DE_VALIDACAO.md) para testes e cenários 
 
 ## Limites atuais
 
-Protótipo local. Antes de produção: identidade individual, autorização por empresa/recurso, HTTPS, trilha de auditoria, backup e recuperação, testes de integração, política de retenção e revisão de segurança. Não há emissão de nota fiscal, cálculo tributário, integração bancária, nem cadastro empresarial completo. O relatório é gerencial e não substitui contabilidade formal.
+Protótipo local. Credenciais individuais e histórico PJ existem, mas precisam de validação integrada e não oferecem autorização por empresa/recurso. Antes de produção: isolamento de dados, HTTPS, política de retenção, recuperação testada, testes de integração e revisão de segurança. Não há emissão de nota fiscal, cálculo tributário, integração bancária nem cadastro empresarial completo. O relatório é gerencial e não substitui contabilidade formal.
