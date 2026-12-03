@@ -173,6 +173,13 @@ def restore(source, destination, *, key_file=None):
     return destination
 
 
+def verify(source, *, key_file=None):
+    """Rehearse a restore in private scratch space without retaining a copy."""
+    with tempfile.TemporaryDirectory(prefix=".pj-verificar-") as directory:
+        restore(source, Path(directory) / "verificado", key_file=key_file)
+    return Path(source)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -181,6 +188,9 @@ def main():
     create.add_argument("--pj", required=True)
     create.add_argument("--destino", required=True)
     create.add_argument("--chave-arquivo", type=Path)
+    validate = sub.add_parser("verify", help="verificar sem manter uma restauração")
+    validate.add_argument("--origem", required=True)
+    validate.add_argument("--chave-arquivo", type=Path)
     recover = sub.add_parser("restore")
     recover.add_argument("--origem", required=True)
     recover.add_argument("--destino", required=True)
@@ -191,6 +201,8 @@ def main():
     try:
         if args.command == "backup":
             result = backup(args.residencial, args.pj, args.destino, key_file=args.chave_arquivo)
+        elif args.command == "verify":
+            result = verify(args.origem, key_file=args.chave_arquivo)
         elif args.command == "restore":
             result = restore(args.origem, args.destino, key_file=args.chave_arquivo)
         else:
