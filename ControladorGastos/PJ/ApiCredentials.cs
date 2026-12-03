@@ -43,6 +43,12 @@ internal sealed class ApiCredentials
 
     public bool IsConfigured => credentials.Count > 0;
 
+    public void ValidateRevocationStorage(params string[] financialConnections)
+    {
+        if (IsConfigured)
+            revocations?.ValidateFinancialPaths(financialConnections);
+    }
+
     public Task InitializeRevocations(AuxiliarPjContext db) =>
         IsConfigured && revocations is not null ? revocations.Initialize(db) : Task.CompletedTask;
 
