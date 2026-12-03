@@ -41,7 +41,7 @@ public static class AuxiliarPjEndpoints
             return Results.Ok(new { items, total, page = pagina, limit = tamanho });
         });
 
-        pj.MapPost("/lancamentos", async Task<IResult> (LancamentoPjInput input, AuxiliarPjContext db) =>
+        pj.MapPost("/lancamentos", async Task<IResult> (LancamentoPjInput input, AuxiliarPjContext db, HttpContext http) =>
         {
             var erro = ValidarLancamento(input);
             if (erro is not null) return Results.BadRequest(new { error = erro });
@@ -60,46 +60,58 @@ public static class AuxiliarPjEndpoints
             db.Lancamentos.Add(row);
             await using var transaction = await db.Database.BeginTransactionAsync();
             await db.SaveChangesAsync();
-            Registrar(db, row, "CRIACAO", null);
+            Registrar(db, http, row, "CRIACAO", null);
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
             return Results.Created($"/api/pj/lancamentos/{row.Id}", Apresentar(row));
         });
 
+        pj.MapGet("/lancamentos/{id:int}", async Task<IResult> (int id, AuxiliarPjContext db) =>
+        {
+            var row = await db.Lancamentos.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
+            return row is null ? Results.NotFound(new { error = "Lançamento não encontrado." }) : Results.Ok(Apresentar(row));
+        });
+
         pj.MapPut("/lancamentos/{id:int}/pagamento", async Task<IResult> (
-            int id, PagamentoPjInput input, AuxiliarPjContext db) =>
+            int id, PagamentoPjInput input, AuxiliarPjContext db, HttpContext http) =>
         {
             if (input.DataPagamento.HasValue && !DataValida(input.DataPagamento.Value))
                 return Results.BadRequest(new { error = "Data do pagamento inválida." });
             var row = await db.Lancamentos.SingleOrDefaultAsync(x => x.Id == id);
             if (row is null) return Results.NotFound(new { error = "Lançamento não encontrado." });
+            if (input.Versao.HasValue && input.Versao.Value != row.Versao)
+                return Results.Conflict(new { error = "Lançamento desatualizado. Recarregue e tente novamente." });
             var antes = Snapshot(row);
             row.DataPagamento = input.DataPagamento?.Date;
             row.Versao++;
-            Registrar(db, row, "PAGAMENTO", antes);
+            Registrar(db, http, row, "PAGAMENTO", antes);
             await db.SaveChangesAsync();
             return Results.Ok(Apresentar(row));
         });
 
-        pj.MapDelete("/lancamentos/{id:int}", async Task<IResult> (int id, AuxiliarPjContext db) =>
+        pj.MapDelete("/lancamentos/{id:int}", async Task<IResult> (int id, int? versao, AuxiliarPjContext db, HttpContext http) =>
         {
             var row = await db.Lancamentos.SingleOrDefaultAsync(x => x.Id == id);
             if (row is null) return Results.NotFound(new { error = "Lançamento não encontrado." });
+            if (versao.HasValue && versao.Value != row.Versao)
+                return Results.Conflict(new { error = "Lançamento desatualizado. Recarregue e tente novamente." });
             var antes = Snapshot(row);
             row.ExcluidoEm = DateTime.UtcNow;
             row.Versao++;
-            Registrar(db, row, "EXCLUSAO", antes);
+            Registrar(db, http, row, "EXCLUSAO", antes);
             await db.SaveChangesAsync();
             return Results.NoContent();
         });
 
         pj.MapPut("/lancamentos/{id:int}", async Task<IResult> (
-            int id, LancamentoPjInput input, AuxiliarPjContext db) =>
+            int id, LancamentoPjInput input, AuxiliarPjContext db, HttpContext http) =>
         {
             var erro = ValidarLancamento(input);
             if (erro is not null) return Results.BadRequest(new { error = erro });
             var row = await db.Lancamentos.SingleOrDefaultAsync(x => x.Id == id);
             if (row is null) return Results.NotFound(new { error = "Lançamento não encontrado." });
+            if (input.Versao.HasValue && input.Versao.Value != row.Versao)
+                return Results.Conflict(new { error = "Lançamento desatualizado. Recarregue e tente novamente." });
             var antes = Snapshot(row);
             row.Descricao = input.Descricao!.Trim();
             row.Tipo = input.Tipo!.Trim().ToUpperInvariant();
@@ -110,7 +122,7 @@ public static class AuxiliarPjEndpoints
             row.Vencimento = input.Vencimento?.Date;
             row.DataPagamento = input.DataPagamento?.Date;
             row.Versao++;
-            Registrar(db, row, "EDICAO", antes);
+            Registrar(db, http, row, "EDICAO", antes);
             await db.SaveChangesAsync();
             return Results.Ok(Apresentar(row));
         });
@@ -200,11 +212,12 @@ public static class AuxiliarPjEndpoints
 
     private static string Snapshot(LancamentoPj row) => JsonSerializer.Serialize(row);
 
-    private static void Registrar(AuxiliarPjContext db, LancamentoPj row, string acao, string? antes)
+    private static void Registrar(AuxiliarPjContext db, HttpContext http, LancamentoPj row, string acao, string? antes)
     {
         db.Historico.Add(new LancamentoHistorico
         {
-            LancamentoId = row.Id, Acao = acao, Antes = antes, Depois = Snapshot(row)
+            LancamentoId = row.Id, Acao = acao, Antes = antes, Depois = Snapshot(row),
+            Responsavel = http.Items[ApiCredentials.ActorItem] as string
         });
     }
 
@@ -287,5 +300,5 @@ public static class AuxiliarPjEndpoints
 
 public sealed record LancamentoPjInput(
     string? Descricao, string? Tipo, string? Categoria, decimal Valor,
-    DateTime Competencia, DateTime? Vencimento, DateTime? DataPagamento, string? Contraparte);
-public sealed record PagamentoPjInput(DateTime? DataPagamento);
+    DateTime Competencia, DateTime? Vencimento, DateTime? DataPagamento, string? Contraparte, int? Versao = null);
+public sealed record PagamentoPjInput(DateTime? DataPagamento, int? Versao = null);

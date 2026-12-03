@@ -1,0 +1,96 @@
+# https://editorconfig.org
+# Shared formatting defaults; language-specific formatter settings may take precedence.
+root = true
+
+# Global text-file defaults
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+# C# / .NET (Roslyn-specific style options)
+[*.cs]
+indent_size = 4
+# Optional editor setting; not enforced by every EditorConfig client.
+max_line_length = 120
+dotnet_sort_system_directives_first = true
+csharp_new_line_before_open_brace = all
+csharp_style_namespace_declarations = file_scoped:suggestion
+
+[*.{csproj,fsproj,vbproj,props,targets,slnx}]
+indent_size = 2
+
+# Keep traditional Visual Studio solution files in CRLF.
+[*.sln]
+end_of_line = crlf
+indent_style = tab
+indent_size = tab
+tab_width = 4
+
+# Python
+[*.{py,pyi}]
+indent_size = 4
+# Optional editor setting; defer to the configured Python formatter.
+max_line_length = 100
+
+# Notebook JSON is managed by Jupyter.
+[*.ipynb]
+indent_style = unset
+indent_size = unset
+trim_trailing_whitespace = false
+
+# Frontend / React
+[*.{html,htm,css,scss,sass,less,js,jsx,mjs,cjs,ts,tsx,mts,cts}]
+indent_size = 2
+
+# PHP / Laravel
+[*.php]
+indent_size = 4
+
+[*.blade.php]
+indent_size = 4
+
+# Data and configuration
+[*.{json,jsonc}]
+indent_size = 2
+
+[*.{yml,yaml}]
+indent_size = 2
+
+[*.{xml,xsd,xsl,xslt,svg,config,resx}]
+indent_size = 2
+
+[*.sql]
+indent_size = 4
+
+# Markdown: trailing double spaces may represent intentional line breaks.
+[*.{md,markdown,mdx}]
+trim_trailing_whitespace = false
+indent_size = 2
+
+# PowerShell / shell
+[*.{ps1,psm1,psd1}]
+end_of_line = crlf
+indent_size = 4
+
+[*.{sh,bash}]
+end_of_line = lf
+indent_size = 2
+
+[*.{bat,cmd}]
+end_of_line = crlf
+
+# Make recipes require literal tabs.
+[{Makefile,makefile,GNUmakefile,*.mk}]
+indent_style = tab
+indent_size = tab
+tab_width = 4
+
+# Docker and OCI container build files use spaces, not Makefile recipe tabs.
+[{Dockerfile,Dockerfile.*,*.Dockerfile,*.dockerfile,Containerfile,Containerfile.*}]
+indent_style = space
+indent_size = 2
+end_of_line = lf

@@ -1,5 +1,7 @@
 # Auxiliar PJ
 
+**Navegação** · [Funcionalidades](#funcionalidades) · [Tecnologias e arquitetura](#tecnologias-e-arquitetura) · [Executar localmente](#executar-localmente) · [Código e estudo](docs/ENGENHARIA_REVERSA.md)
+
 Sistema local de gestão financeira para profissionais PJ, freelancers e pequenas empresas, com um módulo legado de controle residencial.
 
 [![CI](https://github.com/juniordev830/auxiliar-NF-pj/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/juniordev830/auxiliar-NF-pj/actions/workflows/ci.yml)
@@ -16,7 +18,7 @@ Sistema local de gestão financeira para profissionais PJ, freelancers e pequena
 | Relatórios | Conversão de CSV ou XLSX em HTML com indicadores e gráficos |
 | Cliente Swift | Terminal experimental somente leitura para a API residencial |
 
-O painel PJ permite editar lançamentos. A exclusão lógica e a consulta do histórico estão disponíveis pela API. O histórico registra alterações após a migração. O módulo residencial não possui interface web própria.
+Na lista do painel PJ, use **Duplicar** para reaproveitar a descrição, o tipo, a categoria, o cliente ou fornecedor e o valor de um lançamento. A cópia abre com a competência de hoje e com vencimento e pagamento em branco. Revise os campos e clique em **Salvar lançamento** para criar o novo registro. A exclusão lógica e a consulta do histórico estão disponíveis pela API. O histórico registra alterações após a migração. O módulo residencial não possui interface web própria.
 
 ## Tecnologias e arquitetura
 
@@ -74,6 +76,12 @@ Abra [http://127.0.0.1:5000/](http://127.0.0.1:5000/) e informe o token de admin
 
 O endpoint [de saúde](http://127.0.0.1:5000/api/health) retorna `{"status":"ok"}` sem autenticação. Para diagnóstico no Windows, execute `scripts\diagnosticar-conexao.cmd` a partir da raiz em outro terminal.
 
+### Atalho de inicialização e recuperação
+
+No Windows, execute `scripts\\iniciar-local.cmd` a partir da raiz, em CMD ou PowerShell. O script verifica o SDK .NET 8, restaura dependências, gera tokens efêmeros e inicia a API sem alterar a política de execução do PowerShell. Consulte o [guia de recuperação](docs/BACKUP_E_RECUPERACAO.md) para fazer backup dos bancos antes de qualquer migração.
+
+O guia também descreve o modo de backup criptografado AES-256-GCM com chave de 32 bytes, guardada separadamente da cópia. A recuperação ocorre em um destino novo, sem substituir automaticamente os bancos originais. Proteja o diretório recuperado, pois seus arquivos ficam em claro. A criptografia de backup não significa que os bancos ativos estejam criptografados.
+
 ## API
 
 Todas as rotas abaixo, exceto saúde, exigem o cabeçalho `Authorization: Bearer <token>`. O token leitor permite GET/HEAD; o administrador permite operações de escrita.
@@ -90,18 +98,27 @@ Todas as rotas abaixo, exceto saúde, exigem o cabeçalho `Authorization: Bearer
 | DELETE | /api/pj/lancamentos/{id} | Exclusão lógica |
 | GET | /api/pj/exportar.csv | Exportar lançamentos |
 | GET | /api/pessoas | Listar pessoas |
+| GET | /api/pessoas/{id} | Consultar uma pessoa |
 | POST | /api/pessoas | Cadastrar pessoa |
 | DELETE | /api/pessoas/{id} | Excluir pessoa e transações |
 | GET | /api/transacoes | Listar transações residenciais |
+| GET | /api/transacoes/{id} | Consultar uma transação residencial |
 | POST | /api/transacoes | Criar transação residencial |
 | GET | /api/transacoes/totais/mensal | Totais por mês |
 | GET | /api/transacoes/totais/resumo | Totais gerais e por pessoa |
+
+Os dois GETs por ID seguem o cabeçalho `Location` recebido ao criar o
+registro. Eles aceitam a credencial de leitura ou de administração já
+configurada, retornam os mesmos campos da listagem e respondem `404`
+quando o ID não existe. A política de escrita não muda.
 
 Consulte os parâmetros, regras e exemplos na [documentação técnica](DOCUMENTACAO.md).
 
 ## Dados e segurança
 
-A aplicação exige dois tokens diferentes, cada um com pelo menos 32 bytes UTF-8, e escuta exclusivamente em 127.0.0.1:5000. Requisições sem token válido retornam 401; um leitor tentando escrever recebe 403. O painel guarda o token apenas em memória, permite sair e limpa a sessão local após 15 minutos sem requisições. Isso não revoga o token do servidor.
+A API escuta exclusivamente em `127.0.0.1:5000` e exige autenticação em todas as rotas `/api`, exceto `/api/health`. No modo local padrão, configure dois tokens compartilhados diferentes, com pelo menos 32 bytes UTF-8: um para leitura e outro para administração. Também é possível configurar [credenciais individuais com papel e validade](docs/API_PJ_AUDITORIA.md#credenciais-individuais); nesse modo, os tokens compartilhados deixam de ser aceitos. Para exigir esse modo mesmo se a lista de credenciais estiver vazia, use `GASTOS_REQUIRE_INDIVIDUAL_CREDENTIALS=true`.
+
+Acesso ausente ou inválido retorna 401; um leitor tentando escrever recebe 403. O painel mantém o token apenas em memória e limpa a sessão local após 15 minutos sem requisições. Sair do painel remove o token do navegador, mas não revoga a credencial no servidor. Com credenciais individuais, `POST /api/session/logout` revoga a credencial apresentada; para preservar a revogação após recuperar um banco financeiro antigo, configure um [banco de revogações separado](docs/API_PJ_AUDITORIA.md#revogações-fora-do-backup-financeiro). Os papéis `read` e `admin` ainda não restringem registros por empresa ou proprietário. Não publique a aplicação na internet nem use dados financeiros reais nesta fase.
 
 Os bancos `controlador-gastos.db` e `auxiliar-pj.db` são independentes; não há transferência automática de dados residenciais para PJ. As migrações do EF Core são aplicadas na inicialização. Antes de atualizar, pare o servidor e faça backup dos dois bancos (e de eventuais arquivos auxiliares SQLite); confira os dados após reiniciar. Não exclua o banco para resolver falhas. Use o [guia de backup e recuperação](docs/BACKUP_E_RECUPERACAO.md).
 
@@ -135,7 +152,7 @@ relatorios/                   # Gerador Python, exemplo e testes
 swift-client/                 # Cliente CLI e testes Swift
 tests/                        # Regressão de atualização SQLite
 scripts/                      # Diagnóstico Windows
-docs/                         # Guia de validação
+docs/                         # Validação, auditoria PJ, segurança e recuperação
 .github/workflows/            # CI
 ```
 
@@ -145,12 +162,18 @@ docs/                         # Guia de validação
 - [Documentação técnica](DOCUMENTACAO.md)
 - [Configuração do VS Code](VSCODE_SETUP.md)
 - [Validação e manutenção](docs/GUIA_DE_VALIDACAO.md)
-- [Edição e histórico PJ](docs/API_PJ_AUDITORIA.md)
+- [Credenciais individuais, edição e histórico PJ](docs/API_PJ_AUDITORIA.md)
 - [Backup e recuperação](docs/BACKUP_E_RECUPERACAO.md)
 - [Revisão de segurança](docs/REVISAO_SEGURANCA.md)
 
 ## Próximos passos
 
-Autenticação individual, autorização por empresa e recurso, backup/recuperação, auditoria, testes de integração e revisão de segurança antes de uso profissional. Cadastro de CNPJ, emissão fiscal, impostos e integração bancária são possibilidades futuras, não funcionalidades existentes. Funções fiscais exigem validação contábil.
+Validar em cenários integrados as credenciais individuais já implementadas, adicionar autorização por empresa e recurso, testar periodicamente os procedimentos de backup e recuperação, ampliar testes de integração e revisar segurança e retenção antes de uso profissional. Cadastro de CNPJ, emissão fiscal, impostos e integração bancária são possibilidades futuras, não funcionalidades existentes. Funções fiscais exigem validação contábil.
 
 O módulo de relatórios foi incorporado de [relatorio-altomatizado-de-contas-](https://github.com/juniordev830/relatorio-altomatizado-de-contas-), preservando o repositório original.
+
+## Código e roteiro de estudo
+
+Como manter a mesma precisão entre a persistência, os relatórios e o valor apresentado? O [guia de engenharia reversa](docs/ENGENHARIA_REVERSA.md) reúne o mapa dos módulos e uma pergunta técnica baseada no projeto.
+
+Mantido por [João Junior](https://github.com/juniordev830).
