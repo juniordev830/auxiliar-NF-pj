@@ -19,6 +19,7 @@ APP = ROOT / "bin" / "Release" / "net8.0" / "ControladorGastos.dll"
 BASE_URL = "http://127.0.0.1:5000"
 READ_TOKEN = "ci-read-token-for-tests-only-0123456789abcdef"
 ADMIN_TOKEN = "ci-admin-token-for-tests-only-0123456789abcdef"
+API_STARTUP_SECONDS = 30
 
 
 def seed_legacy(residential, pj):
@@ -77,9 +78,11 @@ def running_api(log, env):
     with log.open("w+b") as output:
         process = subprocess.Popen(["dotnet", str(APP)], cwd=ROOT, env=env, stdout=output, stderr=output)
         try:
-            for _ in range(80):
-                if process.poll() is not None:
-                    raise AssertionError(log.read_text())
+            deadline = time.monotonic() + API_STARTUP_SECONDS
+            while time.monotonic() < deadline:
+                exit_code = process.poll()
+                if exit_code is not None:
+                    raise AssertionError(f"API exited before startup (exit code {exit_code}).\n{log.read_text()}")
                 if "Now listening on:" in log.read_text():
                     try:
                         request("/api/health")
@@ -89,7 +92,7 @@ def running_api(log, env):
                         break
                 time.sleep(0.125)
             else:
-                raise AssertionError(log.read_text())
+                raise AssertionError(f"API did not become ready within {API_STARTUP_SECONDS}s.\n{log.read_text()}")
             yield
         finally:
             process.terminate()
