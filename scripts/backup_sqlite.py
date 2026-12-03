@@ -14,6 +14,10 @@ from contextlib import closing
 from backup_crypto import KEY_SIZE, decrypt_member, encrypt_member, generate_key
 
 NAMES = ("controlador-gastos.db", "auxiliar-pj.db")
+REQUIRED_TABLES = {
+    "controlador-gastos.db": {"pessoas", "transacoes"},
+    "auxiliar-pj.db": {"lancamentos"},
+}
 
 def digest(path):
     sha = hashlib.sha256()
@@ -22,7 +26,7 @@ def digest(path):
             sha.update(chunk)
     return sha.hexdigest()
 
-def check(path, *, immutable=False):
+def check(path, expected_name, *, immutable=False):
     if not path.is_file() or path.is_symlink():
         raise ValueError(f"Arquivo SQLite ausente ou inválido: {path}")
     uri = path.resolve().as_uri() + "?mode=ro"
@@ -31,14 +35,19 @@ def check(path, *, immutable=False):
     with closing(sqlite3.connect(uri, uri=True)) as db:
         if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise ValueError(f"Falha de integridade: {path}")
+        tables = {name.lower() for (name,) in db.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")}
+        if not REQUIRED_TABLES[expected_name].issubset(tables):
+            raise ValueError(f"Esquema incompatível com {expected_name}: confira se os bancos PJ e residencial foram trocados.")
+        if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            raise ValueError(f"Falha de integridade referencial: {path}")
 
 def copy_sqlite(src, dst):
-    check(src)
+    check(src, dst.name)
     with closing(sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as source:
         with closing(sqlite3.connect(dst)) as target:
             source.backup(target)
     os.chmod(dst, 0o600)
-    check(dst)
+    check(dst, dst.name, immutable=True)
 
 def prepare(destination):
     destination = Path(destination).absolute()
@@ -112,7 +121,8 @@ def parse_manifest(data, version):
         raise ValueError("Manifesto de backup excede 4 KiB.")
     manifest = json.loads(data)
     files = manifest.get("files") if isinstance(manifest, dict) else None
-    if (not isinstance(files, dict) or manifest.get("version") != version or
+    manifest_version = manifest.get("version") if isinstance(manifest, dict) else None
+    if (not isinstance(files, dict) or type(manifest_version) is not int or manifest_version != version or
             set(files) != set(NAMES) or any(not isinstance(value, str) or
                 re.fullmatch(r"[0-9a-f]{64}", value) is None for value in files.values())):
         raise ValueError("Manifesto de backup inválido.")
@@ -156,11 +166,18 @@ def restore(source, destination, *, key_file=None):
                 os.chmod(staged, 0o600)
             if digest(staged) != files[name]:
                 raise ValueError(f"Checksum inválido: {name}")
-            check(staged, immutable=True)
+            check(staged, name, immutable=True)
         publish(temp, destination)
     finally:
         shutil.rmtree(temp, ignore_errors=True)
     return destination
+
+
+def verify(source, *, key_file=None):
+    """Rehearse a restore in private scratch space without retaining a copy."""
+    with tempfile.TemporaryDirectory(prefix=".pj-verificar-") as directory:
+        restore(source, Path(directory) / "verificado", key_file=key_file)
+    return Path(source)
 
 
 def main():
@@ -171,6 +188,9 @@ def main():
     create.add_argument("--pj", required=True)
     create.add_argument("--destino", required=True)
     create.add_argument("--chave-arquivo", type=Path)
+    validate = sub.add_parser("verify", help="verificar sem manter uma restauração")
+    validate.add_argument("--origem", required=True)
+    validate.add_argument("--chave-arquivo", type=Path)
     recover = sub.add_parser("restore")
     recover.add_argument("--origem", required=True)
     recover.add_argument("--destino", required=True)
@@ -181,6 +201,8 @@ def main():
     try:
         if args.command == "backup":
             result = backup(args.residencial, args.pj, args.destino, key_file=args.chave_arquivo)
+        elif args.command == "verify":
+            result = verify(args.origem, key_file=args.chave_arquivo)
         elif args.command == "restore":
             result = restore(args.origem, args.destino, key_file=args.chave_arquivo)
         else:
