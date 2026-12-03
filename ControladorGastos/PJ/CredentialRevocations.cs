@@ -12,12 +12,21 @@ internal sealed class CredentialRevocations(string path)
         DefaultTimeout = 3
     }.ToString();
 
+    public void ValidateFinancialPaths(IEnumerable<string> financialConnections)
+    {
+        var revocationPath = Path.GetFullPath(path);
+        var compare = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        foreach (var financialConnection in financialConnections)
+        {
+            var dataSource = new SqliteConnectionStringBuilder(financialConnection).DataSource;
+            if (!string.IsNullOrEmpty(dataSource) && dataSource != ":memory:" &&
+                string.Equals(revocationPath, Path.GetFullPath(dataSource), compare))
+                throw new InvalidOperationException("Use um arquivo de revogações separado dos dois bancos financeiros.");
+        }
+    }
+
     public async Task Initialize(AuxiliarPjContext db)
     {
-        var financialPath = new SqliteConnectionStringBuilder(db.Database.GetConnectionString()).DataSource;
-        var compare = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (string.Equals(Path.GetFullPath(path), Path.GetFullPath(financialPath), compare))
-            throw new InvalidOperationException("Use um arquivo de revogações separado do banco financeiro.");
         await using var connection = new SqliteConnection(connectionString);
         await connection.OpenAsync();
         await using var setup = connection.CreateCommand();

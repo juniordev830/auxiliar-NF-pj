@@ -8,12 +8,13 @@ using System.Text;
 var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? "Data Source=controlador-gastos.db";
+var pjConnectionString = builder.Configuration.GetConnectionString("AuxiliarPj")
+    ?? "Data Source=auxiliar-pj.db";
 builder.Services.AddDbContext<ControladorGastosContext>(options => options.UseSqlite(connectionString));
-builder.Services.AddDbContext<AuxiliarPjContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("AuxiliarPj")
-        ?? "Data Source=auxiliar-pj.db"));
+builder.Services.AddDbContext<AuxiliarPjContext>(options => options.UseSqlite(pjConnectionString));
 
 var individualCredentials = new ApiCredentials(builder.Configuration);
+individualCredentials.ValidateRevocationStorage(connectionString, pjConnectionString);
 if (!individualCredentials.IsConfigured &&
     builder.Configuration.GetValue<bool>("GASTOS_REQUIRE_INDIVIDUAL_CREDENTIALS"))
 {

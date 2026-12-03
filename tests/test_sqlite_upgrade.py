@@ -211,6 +211,33 @@ class LegacyUpgradeTest(unittest.TestCase):
                 self.assertEqual(api(entries, token)[0], 401)
 
 
+    def test_startup_requires_separate_revocation_database_from_both_financial_files(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            residential, pj = directory / "res.db", directory / "pj.db"
+            token = "operador-separacao." + "x" * 40
+            env = {
+                **os.environ,
+                "ConnectionStrings__DefaultConnection": f"Data Source={residential}",
+                "ConnectionStrings__AuxiliarPj": f"Data Source={pj}",
+                "GASTOS_CREDENCIAIS__operador-separacao__TokenHash": hashlib.sha256(token.encode()).hexdigest(),
+                "GASTOS_CREDENCIAIS__operador-separacao__Role": "admin",
+                "GASTOS_CREDENCIAIS__operador-separacao__ExpiresAt": "2099-01-01T00:00:00Z",
+            }
+            for path in (residential, pj):
+                with self.subTest(database=path.name):
+                    # Also verifies paths compared after canonicalizing dot-segments.
+                    process = subprocess.run(
+                        ["dotnet", str(APP)], cwd=ROOT,
+                        env={**env, "GASTOS_CREDENTIAL_REVOCATIONS_DB":
+                             str(directory / "unused" / ".." / path.name)},
+                        capture_output=True, text=True, timeout=10,
+                    )
+                    self.assertNotEqual(process.returncode, 0)
+                    self.assertIn("arquivo de revogações separado", process.stderr)
+                    self.assertFalse(residential.exists())
+                    self.assertFalse(pj.exists())
+
     def test_required_individual_mode_never_falls_back_to_shared_tokens(self):
         env = {
             **os.environ,
