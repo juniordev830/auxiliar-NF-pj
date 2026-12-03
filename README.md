@@ -98,12 +98,19 @@ Todas as rotas abaixo, exceto saúde, exigem o cabeçalho `Authorization: Bearer
 | DELETE | /api/pj/lancamentos/{id} | Exclusão lógica |
 | GET | /api/pj/exportar.csv | Exportar lançamentos |
 | GET | /api/pessoas | Listar pessoas |
+| GET | /api/pessoas/{id} | Consultar uma pessoa |
 | POST | /api/pessoas | Cadastrar pessoa |
 | DELETE | /api/pessoas/{id} | Excluir pessoa e transações |
 | GET | /api/transacoes | Listar transações residenciais |
+| GET | /api/transacoes/{id} | Consultar uma transação residencial |
 | POST | /api/transacoes | Criar transação residencial |
 | GET | /api/transacoes/totais/mensal | Totais por mês |
 | GET | /api/transacoes/totais/resumo | Totais gerais e por pessoa |
+
+Os dois GETs por ID seguem o cabeçalho `Location` recebido ao criar o
+registro. Eles aceitam a credencial de leitura ou de administração já
+configurada, retornam os mesmos campos da listagem e respondem `404`
+quando o ID não existe. A política de escrita não muda.
 
 Consulte os parâmetros, regras e exemplos na [documentação técnica](DOCUMENTACAO.md).
 

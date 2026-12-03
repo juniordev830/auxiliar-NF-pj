@@ -52,7 +52,9 @@ def seed_legacy(residential, pj):
 
 
 def api(path, token, *, method="GET", body=None):
-    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json"}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
     payload = json.dumps(body).encode() if body is not None else None
     req = Request(BASE_URL + path, data=payload, headers=headers, method=method)
     try:
@@ -220,6 +222,53 @@ class LegacyUpgradeTest(unittest.TestCase):
                                 capture_output=True, text=True, timeout=10)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Configure pelo menos uma credencial individual", result.stderr)
+
+
+    def test_residential_location_supports_readers_and_preserves_access_policy(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            env = {
+                **os.environ,
+                "ConnectionStrings__DefaultConnection": f"Data Source={directory / 'res.db'}",
+                "ConnectionStrings__AuxiliarPj": f"Data Source={directory / 'pj.db'}",
+                "GASTOS_CREDENTIAL_REVOCATIONS_DB": str(directory / "revocations.db"),
+                "GASTOS_READ_TOKEN": READ_TOKEN,
+                "GASTOS_ADMIN_TOKEN": ADMIN_TOKEN,
+            }
+
+            def create(collection, body):
+                req = Request(BASE_URL + collection, data=json.dumps(body).encode(),
+                              headers={"Authorization": f"Bearer {ADMIN_TOKEN}",
+                                       "Content-Type": "application/json"}, method="POST")
+                with urlopen(req, timeout=2) as response:
+                    self.assertEqual(response.status, 201)
+                    return response.headers["Location"], json.load(response)
+
+            with running_api(directory / "api.log", env):
+                people, transactions = "/api/pessoas", "/api/transacoes"
+                person_url, person = create(people, {"nome": "Exemplo", "idade": 30})
+                transaction_url, transaction = create(transactions, {
+                    "descricao": "Exemplo", "valor": 19.50, "tipo": "DESPESA",
+                    "pessoaId": person["id"],
+                })
+                for collection, location, expected in (
+                    (people, person_url, person),
+                    (transactions, transaction_url, transaction),
+                ):
+                    with self.subTest(collection=collection):
+                        self.assertEqual(location, f"{collection}/{expected['id']}")
+                        self.assertEqual(api(location, None)[0], 401)
+                        self.assertEqual(api(location, READ_TOKEN, method="DELETE")[0], 403)
+                        status, data = api(location, READ_TOKEN)
+                        self.assertEqual(status, 200)
+                        returned = json.loads(data)
+                        self.assertIn(returned, json.loads(request(collection)))
+                        # SQLite reloads this timestamp without the in-memory UTC kind.
+                        self.assertEqual(
+                            {**returned, "dataCriacao": returned["dataCriacao"].removesuffix("Z")},
+                            {**expected, "dataCriacao": expected["dataCriacao"].removesuffix("Z")},
+                        )
+                        self.assertEqual(api(f"{collection}/999999", READ_TOKEN)[0], 404)
 
 
 if __name__ == "__main__":
