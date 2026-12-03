@@ -52,7 +52,9 @@ def seed_legacy(residential, pj):
 
 
 def api(path, token, *, method="GET", body=None):
-    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json"}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
     payload = json.dumps(body).encode() if body is not None else None
     req = Request(BASE_URL + path, data=payload, headers=headers, method=method)
     try:
@@ -209,6 +211,33 @@ class LegacyUpgradeTest(unittest.TestCase):
                 self.assertEqual(api(entries, token)[0], 401)
 
 
+    def test_startup_requires_separate_revocation_database_from_both_financial_files(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            residential, pj = directory / "res.db", directory / "pj.db"
+            token = "operador-separacao." + "x" * 40
+            env = {
+                **os.environ,
+                "ConnectionStrings__DefaultConnection": f"Data Source={residential}",
+                "ConnectionStrings__AuxiliarPj": f"Data Source={pj}",
+                "GASTOS_CREDENCIAIS__operador-separacao__TokenHash": hashlib.sha256(token.encode()).hexdigest(),
+                "GASTOS_CREDENCIAIS__operador-separacao__Role": "admin",
+                "GASTOS_CREDENCIAIS__operador-separacao__ExpiresAt": "2099-01-01T00:00:00Z",
+            }
+            for path in (residential, pj):
+                with self.subTest(database=path.name):
+                    # Also verifies paths compared after canonicalizing dot-segments.
+                    process = subprocess.run(
+                        ["dotnet", str(APP)], cwd=ROOT,
+                        env={**env, "GASTOS_CREDENTIAL_REVOCATIONS_DB":
+                             str(directory / "unused" / ".." / path.name)},
+                        capture_output=True, text=True, timeout=10,
+                    )
+                    self.assertNotEqual(process.returncode, 0)
+                    self.assertIn("arquivo de revogações separado", process.stderr)
+                    self.assertFalse(residential.exists())
+                    self.assertFalse(pj.exists())
+
     def test_required_individual_mode_never_falls_back_to_shared_tokens(self):
         env = {
             **os.environ,
@@ -220,6 +249,53 @@ class LegacyUpgradeTest(unittest.TestCase):
                                 capture_output=True, text=True, timeout=10)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Configure pelo menos uma credencial individual", result.stderr)
+
+
+    def test_residential_location_supports_readers_and_preserves_access_policy(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            env = {
+                **os.environ,
+                "ConnectionStrings__DefaultConnection": f"Data Source={directory / 'res.db'}",
+                "ConnectionStrings__AuxiliarPj": f"Data Source={directory / 'pj.db'}",
+                "GASTOS_CREDENTIAL_REVOCATIONS_DB": str(directory / "revocations.db"),
+                "GASTOS_READ_TOKEN": READ_TOKEN,
+                "GASTOS_ADMIN_TOKEN": ADMIN_TOKEN,
+            }
+
+            def create(collection, body):
+                req = Request(BASE_URL + collection, data=json.dumps(body).encode(),
+                              headers={"Authorization": f"Bearer {ADMIN_TOKEN}",
+                                       "Content-Type": "application/json"}, method="POST")
+                with urlopen(req, timeout=2) as response:
+                    self.assertEqual(response.status, 201)
+                    return response.headers["Location"], json.load(response)
+
+            with running_api(directory / "api.log", env):
+                people, transactions = "/api/pessoas", "/api/transacoes"
+                person_url, person = create(people, {"nome": "Exemplo", "idade": 30})
+                transaction_url, transaction = create(transactions, {
+                    "descricao": "Exemplo", "valor": 19.50, "tipo": "DESPESA",
+                    "pessoaId": person["id"],
+                })
+                for collection, location, expected in (
+                    (people, person_url, person),
+                    (transactions, transaction_url, transaction),
+                ):
+                    with self.subTest(collection=collection):
+                        self.assertEqual(location, f"{collection}/{expected['id']}")
+                        self.assertEqual(api(location, None)[0], 401)
+                        self.assertEqual(api(location, READ_TOKEN, method="DELETE")[0], 403)
+                        status, data = api(location, READ_TOKEN)
+                        self.assertEqual(status, 200)
+                        returned = json.loads(data)
+                        self.assertIn(returned, json.loads(request(collection)))
+                        # SQLite reloads this timestamp without the in-memory UTC kind.
+                        self.assertEqual(
+                            {**returned, "dataCriacao": returned["dataCriacao"].removesuffix("Z")},
+                            {**expected, "dataCriacao": expected["dataCriacao"].removesuffix("Z")},
+                        )
+                        self.assertEqual(api(f"{collection}/999999", READ_TOKEN)[0], 404)
 
 
 if __name__ == "__main__":

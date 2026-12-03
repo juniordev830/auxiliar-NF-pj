@@ -42,11 +42,11 @@ Base: `http://127.0.0.1:5000`. Use JSON e o cabeçalho Authorization: Bearer com
 | 401 | Token ausente/inválido |
 | 403 | Leitor sem permissão de escrita |
 | 404 | Registro não encontrado nas operações por ID |
-| 409 | Alteração concorrente detectada pelo EF Core |
+| 409 | Alteração concorrente ou versão PJ desatualizada |
 
 ### Acesso e sessão
 
-Todas as rotas `/api` exigem Bearer, exceto `GET /api/health`. Um leitor pode consultar e um administrador pode escrever. Em modo de credenciais individuais, `POST /api/session/logout` com credencial válida a revoga e retorna 204. Sair do painel remove o token apenas do navegador; tokens compartilhados não são revogados no servidor. A revogação de credenciais individuais é registrada no banco PJ e, se configurado, no banco de revogações externo. O token leitor também pode ler o histórico financeiro. Para preservar revogações ao recuperar um backup antigo, siga o [guia de credenciais](docs/API_PJ_AUDITORIA.md#revogações-fora-do-backup-financeiro).
+Todas as rotas `/api` exigem Bearer, exceto `GET /api/health`. Um leitor pode consultar e um administrador pode escrever. Em modo de credenciais individuais, `POST /api/session/logout` com credencial válida a revoga e retorna 204. Sair do painel remove o token apenas do navegador, tanto no modo compartilhado quanto no individual. Tokens compartilhados não podem ser revogados pelo endpoint de sessão. A revogação de credenciais individuais é registrada no banco PJ e, se configurado, no banco de revogações externo. O token leitor também pode ler o histórico financeiro. Para preservar revogações ao recuperar um backup antigo, siga o [guia de credenciais](docs/API_PJ_AUDITORIA.md#revogações-fora-do-backup-financeiro).
 
 ### API PJ
 

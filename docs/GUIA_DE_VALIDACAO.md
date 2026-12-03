@@ -20,7 +20,9 @@ Na raiz, com dependências instaladas:
 dotnet build ControladorGastos/ControladorGastos.csproj
 python -m pip install -r relatorios/requirements.txt
 python -m pytest relatorios/tests -q
+python -m pip install -r scripts/requirements-backup.txt
 python tests/test_backup_sqlite.py
+python tests/test_backup_verify_cli.py
 python tests/test_sqlite_upgrade.py
 node --test tests/frontend.test.cjs
 python relatorios/gerar_relatorio.py relatorios/exemplo-pj.csv --saida relatorio-pj.html

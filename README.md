@@ -98,12 +98,19 @@ Todas as rotas abaixo, exceto saúde, exigem o cabeçalho `Authorization: Bearer
 | DELETE | /api/pj/lancamentos/{id} | Exclusão lógica |
 | GET | /api/pj/exportar.csv | Exportar lançamentos |
 | GET | /api/pessoas | Listar pessoas |
+| GET | /api/pessoas/{id} | Consultar uma pessoa |
 | POST | /api/pessoas | Cadastrar pessoa |
 | DELETE | /api/pessoas/{id} | Excluir pessoa e transações |
 | GET | /api/transacoes | Listar transações residenciais |
+| GET | /api/transacoes/{id} | Consultar uma transação residencial |
 | POST | /api/transacoes | Criar transação residencial |
 | GET | /api/transacoes/totais/mensal | Totais por mês |
 | GET | /api/transacoes/totais/resumo | Totais gerais e por pessoa |
+
+Os dois GETs por ID seguem o cabeçalho `Location` recebido ao criar o
+registro. Eles aceitam a credencial de leitura ou de administração já
+configurada, retornam os mesmos campos da listagem e respondem `404`
+quando o ID não existe. A política de escrita não muda.
 
 Consulte os parâmetros, regras e exemplos na [documentação técnica](DOCUMENTACAO.md).
 
@@ -111,7 +118,7 @@ Consulte os parâmetros, regras e exemplos na [documentação técnica](DOCUMENT
 
 A API escuta exclusivamente em `127.0.0.1:5000` e exige autenticação em todas as rotas `/api`, exceto `/api/health`. No modo local padrão, configure dois tokens compartilhados diferentes, com pelo menos 32 bytes UTF-8: um para leitura e outro para administração. Também é possível configurar [credenciais individuais com papel e validade](docs/API_PJ_AUDITORIA.md#credenciais-individuais); nesse modo, os tokens compartilhados deixam de ser aceitos. Para exigir esse modo mesmo se a lista de credenciais estiver vazia, use `GASTOS_REQUIRE_INDIVIDUAL_CREDENTIALS=true`.
 
-Acesso ausente ou inválido retorna 401; um leitor tentando escrever recebe 403. O painel mantém o token apenas em memória e limpa a sessão local após 15 minutos sem requisições. Sair do painel remove o token do navegador, mas não revoga um token compartilhado. Com credenciais individuais, `POST /api/session/logout` revoga a credencial apresentada; para preservar a revogação após recuperar um banco financeiro antigo, configure um [banco de revogações separado](docs/API_PJ_AUDITORIA.md#revogações-fora-do-backup-financeiro). Os papéis `read` e `admin` ainda não restringem registros por empresa ou proprietário. Não publique a aplicação na internet nem use dados financeiros reais nesta fase.
+Acesso ausente ou inválido retorna 401; um leitor tentando escrever recebe 403. O painel mantém o token apenas em memória e limpa a sessão local após 15 minutos sem requisições. Sair do painel remove o token do navegador, mas não revoga a credencial no servidor. Com credenciais individuais, `POST /api/session/logout` revoga a credencial apresentada; para preservar a revogação após recuperar um banco financeiro antigo, configure um [banco de revogações separado](docs/API_PJ_AUDITORIA.md#revogações-fora-do-backup-financeiro). Os papéis `read` e `admin` ainda não restringem registros por empresa ou proprietário. Não publique a aplicação na internet nem use dados financeiros reais nesta fase.
 
 Os bancos `controlador-gastos.db` e `auxiliar-pj.db` são independentes; não há transferência automática de dados residenciais para PJ. As migrações do EF Core são aplicadas na inicialização. Antes de atualizar, pare o servidor e faça backup dos dois bancos (e de eventuais arquivos auxiliares SQLite); confira os dados após reiniciar. Não exclua o banco para resolver falhas. Use o [guia de backup e recuperação](docs/BACKUP_E_RECUPERACAO.md).
 
@@ -155,10 +162,9 @@ docs/                         # Validação, auditoria PJ, segurança e recupera
 - [Documentação técnica](DOCUMENTACAO.md)
 - [Configuração do VS Code](VSCODE_SETUP.md)
 - [Validação e manutenção](docs/GUIA_DE_VALIDACAO.md)
-- [Edição e histórico PJ](docs/API_PJ_AUDITORIA.md)
+- [Credenciais individuais, edição e histórico PJ](docs/API_PJ_AUDITORIA.md)
 - [Backup e recuperação](docs/BACKUP_E_RECUPERACAO.md)
 - [Revisão de segurança](docs/REVISAO_SEGURANCA.md)
-- [Credenciais individuais e histórico PJ](docs/API_PJ_AUDITORIA.md)
 
 ## Próximos passos
 
