@@ -13,6 +13,8 @@ python scripts/backup_sqlite.py restore --origem backups/antes-da-atualizacao --
 
 O comando utiliza a API de backup SQLite, verifica integridade e grava manifesto SHA-256. A recuperação recusa arquivos alterados e destinos já existentes; os bancos originais nunca são substituídos automaticamente.
 
+Na criação e na restauração, o script verifica se o banco residencial contém as tabelas de pessoas e transações, se o banco PJ contém a tabela de lançamentos e se as chaves estrangeiras declaradas estão íntegras. Isso ajuda a identificar bancos trocados ou relações inconsistentes, mas não substitui uma validação das migrações ou dos saldos. Em caso de erro, preserve os arquivos originais e confira os caminhos antes de tentar novamente.
+
 Para usar bancos recuperados: mantenha a API parada, preserve os arquivos originais e configure ConnectionStrings__DefaultConnection e ConnectionStrings__AuxiliarPj para os caminhos recuperados (Data Source=...). Inicie e confira totais com dados de teste. Não execute rollback destrutivo de migrações.
 
 Guarde backups fora do Git, em armazenamento protegido. Cópias antigas e novas sem chave usam SHA-256 para detectar corrupção acidental. No Windows, restrinja o acesso ao diretório de backups e da chave pelas permissões do sistema. Faça testes periódicos de recuperação.
