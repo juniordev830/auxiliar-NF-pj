@@ -2,6 +2,19 @@
 
 PUT /api/pj/lancamentos/{id} recebe o mesmo JSON de criação. DELETE aplica exclusão lógica; lançamentos excluídos não aparecem nas consultas, totais ou exportações. GET /api/pj/lancamentos/{id}/historico aceita page e limit e retorna snapshots JSON antes/depois, ação e data UTC. O token leitor tem acesso ao histórico, assim como aos dados financeiros. O histórico começa após a atualização; não reconstrói ações antigas. O token compartilhado não identifica pessoas. A migração cria novas colunas e tabela de histórico; faça backup antes de atualizar. Não execute rollback da migração com dados reais sem plano de recuperação.
 
+## Controle de versão de lançamentos
+
+Consulte `GET /api/pj/lancamentos/{id}` para ler o lançamento ativo e o número de
+`versao`. Envie essa versão no JSON da edição ou do pagamento, ou em
+`DELETE /api/pj/lancamentos/{id}?versao=N`. Se o número já mudou, a API devolve
+`409 Conflict` e não grava a alteração nem seu histórico. Recarregue o
+lançamento e revise a mudança antes de tentar novamente.
+
+O campo é opcional para manter clientes anteriores; sem ele, uma requisição
+não verifica se o cliente editou a partir de uma consulta antiga. O painel
+envia a versão na edição e no pagamento. Criar ou duplicar não usa a versão
+de outro lançamento.
+
 ## Credenciais individuais
 
 Para cada pessoa, gere um segredo aleatório de pelo menos 32 bytes, codifique-o em Base64 URL e monte o token como `identificador.segredo`. Use um identificador pseudônimo de até 64 caracteres ASCII, com letras, números, hífens ou sublinhados. Calcule o SHA-256 hexadecimal do token inteiro. Configure o hash, o papel e a validade em UTC no ambiente do servidor. Exemplo de nomes das variáveis para o identificador `operador-01`
