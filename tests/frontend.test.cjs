@@ -15,12 +15,12 @@ test('consulta nova invalida a anterior; logout invalida a atual',()=>{
   assert.equal(second.current(),false);
 });
 
-test('duplicar lançamento pago cria outro registro e cancelar não altera o original', async () => {
+test('duplicar não herda versão; editar e registrar pagamento enviam a versão atual', async () => {
   const vm = require('node:vm');
   const fs = require('node:fs');
   const path = require('node:path');
   const original = {id:17,descricao:'Serviço',tipo:'RECEITA',categoria:'Trabalho',contraparte:'Cliente',valor:123.45,
-    competencia:'2026-11-20T00:00:00',vencimento:'2026-11-21T00:00:00',dataPagamento:'2026-11-21T00:00:00',status:'PAGO'};
+    competencia:'2026-11-20T00:00:00',vencimento:'2026-11-21T00:00:00',dataPagamento:'2026-11-21T00:00:00',status:'PAGO',versao:7};
   const rows = [structuredClone(original)];
   const elements = new Map();
   class Element {
@@ -67,8 +67,20 @@ test('duplicar lançamento pago cria outro registro e cancelar não altera o ori
   assert.equal(writes.length,1);
   assert.equal(writes[0].method,'POST');
   assert.equal(writes[0].url,'/api/pj/lancamentos');
+  assert.equal(Object.hasOwn(writes[0].body,'versao'),false);
   assert.equal(writes[0].body.dataPagamento,null);
   assert.equal(writes[0].body.vencimento,null);
   assert.equal(rows[1].id,18);
   assert.deepEqual(rows[0],original);
+
+  buttons().find(b=>b.textContent==='Editar').click();
+  await get('form').events.submit({preventDefault(){}});
+  assert.equal(writes[1].method,'PUT');
+  assert.equal(writes[1].url,'/api/pj/lancamentos/17');
+  assert.equal(writes[1].body.versao,7);
+
+  await buttons().find(b=>b.textContent==='Reabrir').click();
+  assert.equal(writes[2].method,'PUT');
+  assert.equal(writes[2].url,'/api/pj/lancamentos/17/pagamento');
+  assert.deepEqual(writes[2].body,{dataPagamento:null,versao:7});
 });
