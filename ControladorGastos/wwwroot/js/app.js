@@ -110,7 +110,11 @@
         const copy = document.createElement('button');
         copy.type = 'button'; copy.className = 'btn small ghost'; copy.textContent = 'Duplicar';
         copy.addEventListener('click', () => openEntryForm(item, 'copy'));
-        action.append(edit, copy);
+        const history = document.createElement('a');
+        history.className = 'btn small ghost';
+        history.textContent = 'Histórico';
+        history.href = '/historico.html?id=' + encodeURIComponent(item.id);
+        action.append(edit, copy, history);
         return tr;
       }
       async function load(){
