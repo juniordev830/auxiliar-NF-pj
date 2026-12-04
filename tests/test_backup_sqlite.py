@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -5,17 +6,27 @@ from contextlib import closing
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from backup_sqlite import backup, restore, NAMES
+from backup_sqlite import backup, digest, restore, NAMES
+from backup_crypto import generate_key
 
 class BackupTest(unittest.TestCase):
+    def create_databases(self, root):
+        dbs = [root / name for name in NAMES]
+        for i, file in enumerate(dbs):
+            with closing(sqlite3.connect(file)) as db, db:
+                if i == 0:
+                    db.execute("CREATE TABLE Pessoas (id INTEGER PRIMARY KEY)")
+                    db.execute("CREATE TABLE Transacoes (pessoa_id INTEGER REFERENCES Pessoas(id))")
+                else:
+                    db.execute("CREATE TABLE Lancamentos (id INTEGER PRIMARY KEY)")
+                db.execute("CREATE TABLE sample (value INTEGER)")
+                db.execute("INSERT INTO sample VALUES (?)", (i,))
+        return dbs
+
     def test_backup_restore_and_no_overwrite(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            dbs = [root / name for name in NAMES]
-            for i, path in enumerate(dbs):
-                with closing(sqlite3.connect(path)) as db, db:
-                    db.execute("CREATE TABLE sample (value INTEGER)")
-                    db.execute("INSERT INTO sample VALUES (?)", (i,))
+            dbs = self.create_databases(root)
             saved = backup(*dbs, root / "saved")
             recovered = restore(saved, root / "recovered")
             for i, name in enumerate(NAMES):
@@ -27,12 +38,106 @@ class BackupTest(unittest.TestCase):
                 backup(*dbs, saved)
             with self.assertRaises(ValueError):
                 backup(dbs[0], dbs[0], root / "same")
+            sidecar = saved / (NAMES[0] + "-wal")
+            sidecar.touch()
+            with self.assertRaisesRegex(ValueError, "auxiliar SQLite inesperado"):
+                restore(saved, root / "unexpected-sidecar")
+            self.assertFalse((root / "unexpected-sidecar").exists())
+            sidecar.unlink()
+            manifest = saved / "manifest.json"
+            manifest_bytes = manifest.read_bytes()
+            manifest.write_bytes(b" " * 4097)
+            with self.assertRaisesRegex(ValueError, "4 KiB"):
+                restore(saved, root / "oversized-manifest")
+            self.assertFalse((root / "oversized-manifest").exists())
+            manifest.write_bytes(manifest_bytes)
             # Modify a valid SQLite database: integrity passes but checksum fails.
             with closing(sqlite3.connect(saved / NAMES[0])) as db, db:
                 db.execute("UPDATE sample SET value=999")
             with self.assertRaises(ValueError):
                 restore(saved, root / "tampered")
             self.assertFalse((root / "tampered").exists())
+
+    def test_encrypted_backup_restore_and_authentication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dbs = self.create_databases(root)
+            key = generate_key(root / "backup.key")
+            with self.assertRaises(FileExistsError):
+                generate_key(key)
+            saved = backup(*dbs, root / "saved", key_file=key)
+            self.assertEqual({p.name for p in saved.iterdir()}, {name + ".enc" for name in (*NAMES, "manifest.json")})
+            self.assertNotIn(b"SQLite format", (saved / (NAMES[0] + ".enc")).read_bytes())
+            target = restore(saved, root / "good", key_file=key)
+            with closing(sqlite3.connect(target / NAMES[0])) as db:
+                self.assertEqual(db.execute("SELECT value FROM sample").fetchone(), (0,))
+            with self.assertRaisesRegex(ValueError, "Informe o arquivo de chave"):
+                restore(saved, root / "no-key")
+            wrong_key = generate_key(root / "wrong.key")
+            with self.assertRaisesRegex(ValueError, "Autenticação criptográfica falhou"):
+                restore(saved, root / "wrong-key", key_file=wrong_key)
+            altered = saved / (NAMES[0] + ".enc")
+            content = bytearray(altered.read_bytes())
+            content[-17] ^= 1
+            altered.write_bytes(content)
+            with self.assertRaisesRegex(ValueError, "Autenticação criptográfica falhou"):
+                restore(saved, root / "tampered", key_file=key)
+            self.assertFalse((root / "tampered").exists())
+            self.assertFalse((root / "wrong-key").exists())
+
+    def test_backup_rejects_swapped_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            residential, pj = self.create_databases(root)
+            destination = root / "swapped"
+            with self.assertRaisesRegex(ValueError, "Esquema incompatível"):
+                backup(pj, residential, destination)
+            self.assertFalse(destination.exists())
+
+    def test_restore_rejects_swapped_legacy_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dbs = self.create_databases(root)
+            saved = backup(*dbs, root / "saved")
+            residential, pj = (saved / name for name in NAMES)
+            temporary = saved / "swap.db"
+            residential.rename(temporary)
+            pj.rename(residential)
+            temporary.rename(pj)
+            (saved / "manifest.json").write_text(json.dumps({
+                "version": 1, "files": {name: digest(saved / name) for name in NAMES}
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Esquema incompatível"):
+                restore(saved, root / "recovered")
+            self.assertFalse((root / "recovered").exists())
+
+    def test_backup_rejects_broken_database_references(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            residential, pj = self.create_databases(root)
+            with closing(sqlite3.connect(residential)) as db, db:
+                db.execute("PRAGMA foreign_keys = OFF")
+                db.execute("INSERT INTO Transacoes VALUES (123)")
+            with self.assertRaisesRegex(ValueError, "integridade referencial"):
+                backup(residential, pj, root / "saved")
+            self.assertFalse((root / "saved").exists())
+
+    def test_restore_rejects_noninteger_manifest_versions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dbs = self.create_databases(root)
+            saved = backup(*dbs, root / "saved")
+            manifest_file = saved / "manifest.json"
+            manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+            for index, value in enumerate((True, 1.0)):
+                with self.subTest(value=value):
+                    destination = root / f"recovered-{index}"
+                    manifest["version"] = value
+                    manifest_file.write_text(json.dumps(manifest), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "Manifesto de backup inválido"):
+                        restore(saved, destination)
+                    self.assertFalse(destination.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,7 +10,7 @@ test('mostra somente campos alterados, inclusive valores nulos e zero',()=>{
  assert.deepEqual(result,[{field:'Valor',from:'1',to:'0'},{field:'Pagamento',from:'2026-01-01',to:'—'}]);
 });
 test('criação e conteúdo textual não são interpretados como HTML',()=>{
- const result=differences(null,'{"Descricao":"<img src=x onerror=bad()>"}');
- assert.deepEqual(result,[{field:'Descrição',from:'—',to:'<img src=x onerror=bad()>'}]);
+ const result=differences(null,'{"Descricao":"<b>Rótulo de teste</b>"}');
+ assert.deepEqual(result,[{field:'Descrição',from:'—',to:'<b>Rótulo de teste</b>'}]);
  assert.throws(()=>differences('[]','{}'));
 });

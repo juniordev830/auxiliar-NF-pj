@@ -16,6 +16,8 @@
      const block=document.createElement('section');block.className='panel';block.style.margin='12px 0';
      append(block,'h2',String(item.acao));
      append(block,'p',String(item.ocorridoEm)+' (UTC)');
+     if(typeof item.responsavel==='string' && item.responsavel)
+       append(block,'p','Responsável: '+item.responsavel);
      try{
        const changes=differences(item.antes,item.depois);
        if(!changes.length)append(block,'p','Nenhuma diferença nos campos exibidos.');
