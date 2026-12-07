@@ -43,6 +43,19 @@ class VerifyCliTest(unittest.TestCase):
                         self.assertIn("chave", missing_key.stderr)
                         self.assertEqual(list(temp.iterdir()), [])
 
+                        # The restore loop stages the first database before discovering
+                        # that the second encrypted member is missing.
+                        missing_name = NAMES[1] + ".enc"
+                        (saved / missing_name).unlink()
+                        unchanged = {name: data for name, data in before.items() if name != missing_name}
+                        incomplete = subprocess.run(
+                            command + args, env=env, capture_output=True, text=True, timeout=15,
+                        )
+                        self.assertEqual(incomplete.returncode, 2)
+                        self.assertIn(missing_name, incomplete.stderr)
+                        self.assertEqual(unchanged, {p.name: p.read_bytes() for p in saved.iterdir()})
+                        self.assertEqual(list(temp.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()
