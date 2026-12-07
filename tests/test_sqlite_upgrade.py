@@ -22,7 +22,7 @@ ADMIN_TOKEN = "ci-admin-token-for-tests-only-0123456789abcdef"
 API_STARTUP_SECONDS = 30
 
 
-def seed_legacy(residential, pj):
+def seed_legacy_residential(residential):
     with closing(sqlite3.connect(residential)) as connection, connection:
         connection.executescript("""
             CREATE TABLE Pessoas (
@@ -37,6 +37,10 @@ def seed_legacy(residential, pj):
             INSERT INTO Pessoas VALUES (1, 'Ana', 31, '2026-11-01 00:00:00');
             INSERT INTO Transacoes VALUES (1, 'Transporte', '62.50', 'DESPESA', 1, '2026-11-02 00:00:00');
         """)
+
+
+def seed_legacy(residential, pj):
+    seed_legacy_residential(residential)
     with closing(sqlite3.connect(pj)) as connection, connection:
         connection.executescript("""
             CREATE TABLE Lancamentos (
@@ -293,12 +297,37 @@ class LegacyUpgradeTest(unittest.TestCase):
                         self.assertEqual(status, 200)
                         returned = json.loads(data)
                         self.assertIn(returned, json.loads(request(collection)))
-                        # SQLite reloads this timestamp without the in-memory UTC kind.
-                        self.assertEqual(
-                            {**returned, "dataCriacao": returned["dataCriacao"].removesuffix("Z")},
-                            {**expected, "dataCriacao": expected["dataCriacao"].removesuffix("Z")},
-                        )
+                        self.assertTrue(expected["dataCriacao"].endswith("Z"))
+                        self.assertEqual(returned, expected)
                         self.assertEqual(api(f"{collection}/999999", READ_TOKEN)[0], 404)
+
+    def test_legacy_residential_dates_keep_utc_at_read(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            residential = directory / "res.db"
+            seed_legacy_residential(residential)
+            env = {
+                **os.environ,
+                "ConnectionStrings__DefaultConnection": f"Data Source={residential}",
+                "ConnectionStrings__AuxiliarPj": f"Data Source={directory / 'pj.db'}",
+                "GASTOS_CREDENTIAL_REVOCATIONS_DB": str(directory / "revocations.db"),
+                "GASTOS_READ_TOKEN": READ_TOKEN,
+                "GASTOS_ADMIN_TOKEN": ADMIN_TOKEN,
+                "TZ": "America/Fortaleza",
+            }
+            with running_api(directory / "api.log", env):
+                for collection, expected in (
+                    ("/api/pessoas", "2026-11-01T00:00:00Z"),
+                    ("/api/transacoes", "2026-11-02T00:00:00Z"),
+                ):
+                    self.assertEqual(json.loads(request(collection))[0]["dataCriacao"], expected)
+                    self.assertEqual(json.loads(request(collection + "/1"))["dataCriacao"], expected)
+
+            with closing(sqlite3.connect(residential)) as connection:
+                self.assertEqual(
+                    connection.execute("SELECT DataCriacao FROM Pessoas WHERE Id=1").fetchone()[0],
+                    "2026-11-01 00:00:00",
+                )
 
 
 if __name__ == "__main__":

@@ -131,10 +131,12 @@ app.MapAuxiliarPjEndpoints();
 app.MapFluxoCaixaEndpoints();
 app.MapContasAVencerEndpoints();
 
+// Residential timestamps are generated in UTC. SQLite keeps the wall-clock
+// value but not DateTimeKind, so restore the UTC marker when projecting reads.
 app.MapGet("/api/pessoas", async (ControladorGastosContext db) =>
     Results.Ok(await db.Pessoas.AsNoTracking()
         .OrderBy(x => x.Nome)
-        .Select(x => new { x.Id, x.Nome, x.Idade, x.DataCriacao })
+        .Select(x => new { x.Id, x.Nome, x.Idade, DataCriacao = DateTime.SpecifyKind(x.DataCriacao, DateTimeKind.Utc) })
         .ToListAsync()));
 
 app.MapGet("/api/pessoas/{id:int}", async Task<IResult> (
@@ -142,7 +144,7 @@ app.MapGet("/api/pessoas/{id:int}", async Task<IResult> (
 {
     var pessoa = await db.Pessoas.AsNoTracking()
         .Where(x => x.Id == id)
-        .Select(x => new { x.Id, x.Nome, x.Idade, x.DataCriacao })
+        .Select(x => new { x.Id, x.Nome, x.Idade, DataCriacao = DateTime.SpecifyKind(x.DataCriacao, DateTimeKind.Utc) })
         .SingleOrDefaultAsync(cancellationToken);
     return pessoa is null
         ? Results.NotFound(new { error = "Pessoa não encontrada." })
@@ -208,7 +210,7 @@ app.MapGet("/api/transacoes", async Task<IResult> (
         .ThenByDescending(x => x.Id)
         .Skip((selectedPage - 1) * selectedLimit)
         .Take(selectedLimit)
-        .Select(x => new { x.Id, x.Descricao, x.Valor, x.Tipo, x.PessoaId, PessoaNome = x.Pessoa.Nome, x.DataCriacao })
+        .Select(x => new { x.Id, x.Descricao, x.Valor, x.Tipo, x.PessoaId, PessoaNome = x.Pessoa.Nome, DataCriacao = DateTime.SpecifyKind(x.DataCriacao, DateTimeKind.Utc) })
         .ToListAsync();
     return Results.Ok(rows);
 });
@@ -218,7 +220,7 @@ app.MapGet("/api/transacoes/{id:int}", async Task<IResult> (
 {
     var transacao = await db.Transacoes.AsNoTracking()
         .Where(x => x.Id == id)
-        .Select(x => new { x.Id, x.Descricao, x.Valor, x.Tipo, x.PessoaId, PessoaNome = x.Pessoa.Nome, x.DataCriacao })
+        .Select(x => new { x.Id, x.Descricao, x.Valor, x.Tipo, x.PessoaId, PessoaNome = x.Pessoa.Nome, DataCriacao = DateTime.SpecifyKind(x.DataCriacao, DateTimeKind.Utc) })
         .SingleOrDefaultAsync(cancellationToken);
     return transacao is null
         ? Results.NotFound(new { error = "Transação não encontrada." })
