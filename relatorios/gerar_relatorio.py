@@ -67,10 +67,15 @@ def valores_exatos(df):
 
 def carregar_dados(caminho: str, aba) -> pd.DataFrame:
     """Lê CSV da API ou planilha e faz limpeza básica."""
+    # Códigos de categoria como "NA" e "NULL" são texto, não células vazias.
+    valores_ausentes = {"keep_default_na": False, "na_values": [""]}
     if Path(caminho).suffix.lower() == ".csv":
-        df = pd.read_csv(caminho, sep=";", encoding="utf-8-sig", dtype={COLUNA_VALOR: str})
+        df = pd.read_csv(
+            caminho, sep=";", encoding="utf-8-sig",
+            dtype={COLUNA_VALOR: str}, **valores_ausentes,
+        )
     else:
-        df = pd.read_excel(caminho, sheet_name=aba)
+        df = pd.read_excel(caminho, sheet_name=aba, **valores_ausentes)
 
     required = [column for column in (COLUNA_CATEGORIA, COLUNA_VALOR) if column]
     missing = [column for column in required if column not in df.columns]
