@@ -23,3 +23,31 @@ def test_report_discloses_rejected_records_and_dates(tmp_path):
     assert "2 registro(s) rejeitado(s)" in html
     assert "Registro 1:" in html and "Registro 3:" in html
     assert "1 data(s)" in html
+
+
+@pytest.mark.parametrize("extensao", ["csv", "xlsx"])
+def test_relatorio_preserva_categorias_que_parecem_marcadores_de_ausencia(tmp_path, extensao):
+    source = tmp_path / f"categorias.{extensao}"
+    rows = [
+        ["2026-11-01", "NA", "12.34", "RECEITA"],
+        ["2026-11-02", "NULL", "0.34", "DESPESA"],
+        ["2026-11-03", "", "90.00", "RECEITA"],
+    ]
+    columns = ["Data", "Categoria", "Valor", "Tipo"]
+    if extensao == "csv":
+        import csv
+
+        with source.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle, delimiter=";")
+            writer.writerow(columns)
+            writer.writerows(rows)
+    else:
+        import pandas as pd
+
+        pd.DataFrame(rows, columns=columns).to_excel(source, index=False)
+
+    with pytest.warns(UserWarning, match=r"1 registro\(s\) rejeitado\(s\)"):
+        df = carregar_dados(str(source), 0)
+
+    assert df["Categoria"].tolist() == ["NA", "NULL"]
+    assert "R$ 12,00" in montar_html(df, {})
