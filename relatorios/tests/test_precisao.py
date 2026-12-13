@@ -77,3 +77,29 @@ def test_relatorio_nao_funde_codigos_textuais_com_zeros_a_esquerda(tmp_path, ext
     assert "<td>001</td>\n      <td>R$ 12,34</td>" in html
     assert "<td>1</td>\n      <td>R$ 0,34</td>" in html
     assert "R$ 12,00" in html  # Saldo preservado.
+
+
+@pytest.mark.parametrize("value", ["0.01" + "0" * 50 + "1", "100000000." + "0" * 50 + "1", "1e-1000100"])
+def test_centavos_rejeita_fracoes_abaixo_da_precisao_decimal(value):
+    assert centavos(value) is None
+
+
+@pytest.mark.parametrize("extensao", ["csv", "xlsx"])
+def test_relatorio_nao_arredonda_centavos_digitados_como_texto(tmp_path, extensao):
+    import pandas as pd
+
+    source = tmp_path / f"fracao.{extensao}"
+    frame = pd.DataFrame([
+        ["2026-11-01", "Aceita", "1.23" + "0" * 50, "RECEITA"],
+        ["2026-11-02", "Recusada", "1.23" + "0" * 50 + "1", "RECEITA"],
+    ], columns=["Data", "Categoria", "Valor", "Tipo"])
+    if extensao == "csv":
+        frame.to_csv(source, sep=";", index=False)
+    else:
+        frame.to_excel(source, index=False)
+
+    with pytest.warns(UserWarning, match=r"1 registro\(s\) rejeitado\(s\)"):
+        cleaned = carregar_dados(str(source), 0)
+
+    assert cleaned["Categoria"].tolist() == ["Aceita"]
+    assert "R$ 1,23" in montar_html(cleaned, {})

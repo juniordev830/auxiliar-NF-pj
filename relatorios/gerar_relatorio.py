@@ -42,12 +42,14 @@ def centavos(value):
     """Parse decimal text exactly; reject invalid values or fractional cents."""
     try:
         amount = Decimal(str(value).strip())
-        if not amount.is_finite() or abs(amount) > Decimal("100000000"):
+        if not amount.is_finite() or amount.copy_abs() > Decimal("100000000"):
             return None
         with localcontext() as ctx:
             ctx.prec = 40
-            scaled = amount * 100
-            return int(scaled) if scaled == scaled.to_integral_value() else None
+            rounded = amount.quantize(Decimal("0.01"))
+            # Compare with the original before scaling: Decimal arithmetic can
+            # round away a long fractional tail or underflow a tiny amount.
+            return int(rounded * 100) if rounded == amount else None
     except (InvalidOperation, ValueError, TypeError):
         return None
 
@@ -77,7 +79,8 @@ def carregar_dados(caminho: str, aba) -> pd.DataFrame:
         )
     else:
         df = pd.read_excel(
-            caminho, sheet_name=aba, dtype={COLUNA_CATEGORIA: str}, **valores_ausentes,
+            caminho, sheet_name=aba,
+            dtype={COLUNA_VALOR: str, COLUNA_CATEGORIA: str}, **valores_ausentes,
         )
 
     required = [column for column in (COLUNA_CATEGORIA, COLUNA_VALOR) if column]
