@@ -20,6 +20,7 @@ from pathlib import Path
 from datetime import datetime
 import base64
 from io import BytesIO
+from zipfile import BadZipFile
 
 # ============================================================
 # CONFIGURAÇÕES — ajuste aqui para a sua planilha
@@ -328,6 +329,8 @@ def main():
     print(f"Lendo {caminho} ...")
     try:
         df = carregar_dados(str(caminho), args.aba)
+    except BadZipFile:
+        parser.error("A planilha XLSX está corrompida ou incompleta. Confira o arquivo e exporte novamente.")
     except (ValueError, OSError) as error:
         parser.error(str(error))
     print(f"{len(df)} linhas carregadas.")

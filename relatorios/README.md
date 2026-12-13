@@ -40,3 +40,5 @@ A distribuição por categoria representa valores brutos, não resultado líquid
 Os totais e a tabela financeira usam centavos inteiros; valores fracionários, tipos inválidos e categorias ausentes são rejeitados e descritos no HTML. Datas ausentes ou inválidas são excluídas do gráfico temporal e sinalizadas. Os gráficos usam projeção numérica para visualização; a formatação monetária dos totais é pt-BR.
 
 A CLI aceita somente arquivos CSV e XLSX e exige saída com extensão .html. O HTML é gravado em arquivo temporário no mesmo diretório e publicado por substituição atômica; se a publicação falhar, o relatório anterior é preservado.
+
+Se o arquivo XLSX estiver corrompido ou incompleto, a CLI pede para verificar e exportar a planilha novamente, termina com código 2 e não substitui um relatório existente.
