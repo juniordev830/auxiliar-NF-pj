@@ -33,6 +33,7 @@ A distribuição por categoria representa valores brutos, não resultado líquid
 - Não versione CSV exportado com dados reais, nem relatórios HTML que os contenham.
 - O gerador aceita CSV com delimitador ponto e vírgula (`;`) exportado pelo projeto ou planilhas Excel com as colunas
   `Data`, `Categoria`, `Valor` e, opcionalmente, `Tipo`.
+- Categorias como `001` e `1` são distintas. No XLSX, registre códigos com zeros à esquerda como texto: a formatação visual de uma célula numérica não é importada.
 - O relatório é gerencial e não substitui apuração de tributos ou a contabilidade formal.
 - Execute os testes com `python -m pytest relatorios/tests -q`.
 

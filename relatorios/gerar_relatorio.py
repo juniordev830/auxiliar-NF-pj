@@ -72,10 +72,12 @@ def carregar_dados(caminho: str, aba) -> pd.DataFrame:
     if Path(caminho).suffix.lower() == ".csv":
         df = pd.read_csv(
             caminho, sep=";", encoding="utf-8-sig",
-            dtype={COLUNA_VALOR: str}, **valores_ausentes,
+            dtype={COLUNA_VALOR: str, COLUNA_CATEGORIA: str}, **valores_ausentes,
         )
     else:
-        df = pd.read_excel(caminho, sheet_name=aba, **valores_ausentes)
+        df = pd.read_excel(
+            caminho, sheet_name=aba, dtype={COLUNA_CATEGORIA: str}, **valores_ausentes,
+        )
 
     required = [column for column in (COLUNA_CATEGORIA, COLUNA_VALOR) if column]
     missing = [column for column in required if column not in df.columns]
