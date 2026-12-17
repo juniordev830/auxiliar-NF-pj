@@ -29,11 +29,7 @@ Na lista do painel PJ, use **Duplicar** para reaproveitar a descrição, o tipo,
 - Swift 5.9+ para o cliente de terminal opcional.
 - GitHub Actions para compilação, auditoria de dependências e testes.
 
-<!-- gitdiagram:inicio -->
-[![GitDiagram — arquitetura interativa](https://gitdiagram.com/juniordev830/auxiliar-NF-pj/diagram.png)](https://gitdiagram.com/juniordev830/auxiliar-NF-pj)
-
-[Explorar arquitetura interativa no GitDiagram](https://gitdiagram.com/juniordev830/auxiliar-NF-pj). A imagem acompanha a versão gerada no serviço; o Mermaid abaixo mantém um mapa local versionado.
-<!-- gitdiagram:fim -->
+Mapa de arquitetura no estilo GitDiagram, renderizado nativamente pelo GitHub.
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"primaryTextColor":"#17243b","lineColor":"#8a72aa","edgeLabelBackground":"#f4f0fa","tertiaryTextColor":"#17243b"},"flowchart":{"curve":"basis","nodeSpacing":24,"rankSpacing":36}}}%%
