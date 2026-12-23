@@ -18,6 +18,68 @@ Sistema local de gestão financeira para profissionais PJ, freelancers e pequena
 | Relatórios | Conversão de CSV ou XLSX em HTML com indicadores e gráficos |
 | Cliente Swift | Terminal experimental somente leitura para a API residencial |
 
+### Detalhamento das funcionalidades
+
+#### Gestão financeira PJ
+
+- Cadastro de receitas e despesas com descrição, categoria, contraparte, competência, vencimento e data de pagamento.
+- Controle dos estados PAGO, PENDENTE e ATRASADO.
+- Duplicação de lançamentos para reaproveitar os dados e iniciar uma nova competência.
+- Edição de lançamentos e exclusão lógica.
+- Consulta do histórico de alterações.
+- Paginação e filtros por ano, mês, tipo e status.
+- Resumo mensal com saldo previsto, saldo realizado, valores a receber e a pagar.
+- Registro e reabertura de pagamentos.
+- Exportação dos lançamentos em CSV.
+
+#### Painel web
+
+- Interface em HTML, CSS e JavaScript nativos.
+- Painéis financeiro e histórico.
+- Filtros, paginação e consulta de vencimentos atrasados.
+- Acesso ao painel pela própria API, sem Node.js, React ou Vite.
+- Sessão mantida apenas na memória do navegador.
+- Encerramento automático após 15 minutos sem requisições.
+
+#### Segurança e credenciais
+
+- Serviço restrito ao endereço local `127.0.0.1:5000`.
+- Token separado para leitura e token separado para administração.
+- Suporte a credenciais individuais com papel `read` ou `admin` e data de validade.
+- Revogação de credenciais individuais.
+- Retorno `401` para token ausente ou inválido e `403` para operações sem autorização.
+- Banco separado opcional para preservar revogações ao recuperar backups antigos.
+
+#### Módulo residencial legado
+
+- Cadastro e exclusão de pessoas.
+- Cadastro de receitas e despesas domésticas.
+- Associação de transações a pessoas.
+- Filtros por tipo, pessoa e período.
+- Totais gerais, mensais e por pessoa.
+- Exclusão em cascata da pessoa e de suas transações.
+- API separada do módulo financeiro PJ.
+
+#### Relatórios
+
+- Conversão de CSV ou XLSX em relatório HTML.
+- Indicadores financeiros e gráficos.
+- Geração de relatório a partir do CSV exportado pelo painel.
+- Validação de registros e frações inválidas de centavo.
+- Cálculos inteiros em centavos para evitar divergências entre valores exibidos e persistidos.
+
+#### Persistência e operação
+
+- Bancos SQLite independentes para os módulos PJ e residencial.
+- Migração automática do esquema na inicialização.
+- Backup manual e recuperação em destino separado.
+- Criptografia AES-256-GCM obrigatória para novos backups; a chave deve ser guardada separadamente.
+- Scripts de diagnóstico e inicialização no Windows.
+- Testes em C#, Python e Swift.
+- Pipelines de compilação e testes no GitHub Actions.
+
+> O projeto é um protótipo local: não emite notas fiscais, não calcula tributos, não integra contas bancárias e não está preparado para produção.
+
 Na lista do painel PJ, use **Duplicar** para reaproveitar a descrição, o tipo, a categoria, o cliente ou fornecedor e o valor de um lançamento. A cópia abre com a competência de hoje e com vencimento e pagamento em branco. Revise os campos e clique em **Salvar lançamento** para criar o novo registro. A exclusão lógica e a consulta do histórico estão disponíveis pela API. O histórico registra alterações após a migração. O módulo residencial não possui interface web própria.
 
 ## Tecnologias e arquitetura
@@ -25,6 +87,7 @@ Na lista do painel PJ, use **Duplicar** para reaproveitar a descrição, o tipo,
 - C# / .NET 8, ASP.NET Core Minimal APIs e Entity Framework Core 8.
 - SQLite: bancos separados para PJ e residencial.
 - HTML, CSS e JavaScript nativos, servidos pela própria API; não é necessário Node.js, React ou Vite.
+- TypeScript para os utilitários de painel; a compilação gera os JavaScript consumidos pelo navegador.
 - Python, Pandas, openpyxl, Matplotlib e pytest para relatórios.
 - Swift 5.9+ para o cliente de terminal opcional.
 - GitHub Actions para compilação, auditoria de dependências e testes.
@@ -39,6 +102,27 @@ flowchart TD
     E --> G[(controlador-gastos.db)]
     D --> H[Exportação CSV]
     H --> I[Python: relatório HTML]
+```
+
+### Histórico Git
+
+```mermaid
+%%{init: {
+  "theme": "base",
+  "themeVariables": {
+    "git0": "#2563eb",
+    "gitBranchLabel0": "#ffffff",
+    "gitBranchLabel1": "#ffffff",
+    "commitLabelColor": "#172554",
+    "commitLabelBackground": "#dbeafe",
+    "tagLabelColor": "#ffffff",
+    "tagLabelBackground": "#2563eb",
+    "tagLabelBorder": "#1d4ed8",
+    "lineColor": "#64748b"
+  }
+}}%%
+gitGraph
+    commit id: "0ceb617" tag: "main · PR #68" type: HIGHLIGHT
 ```
 
 ## Executar localmente
@@ -80,7 +164,7 @@ O endpoint [de saúde](http://127.0.0.1:5000/api/health) retorna `{"status":"ok"
 
 No Windows, execute `scripts\\iniciar-local.cmd` a partir da raiz, em CMD ou PowerShell. O script verifica o SDK .NET 8, restaura dependências, gera tokens efêmeros e inicia a API sem alterar a política de execução do PowerShell. Consulte o [guia de recuperação](docs/BACKUP_E_RECUPERACAO.md) para fazer backup dos bancos antes de qualquer migração.
 
-O guia também descreve o modo de backup criptografado AES-256-GCM com chave de 32 bytes, guardada separadamente da cópia. A recuperação ocorre em um destino novo, sem substituir automaticamente os bancos originais. Proteja o diretório recuperado, pois seus arquivos ficam em claro. A criptografia de backup não significa que os bancos ativos estejam criptografados.
+O guia explica como gerar a chave de 32 bytes e criar backups autenticados AES-256-GCM. Backups antigos sem criptografia só podem ser verificados ou restaurados com uma opção explícita de compatibilidade e não devem ser considerados autenticados. A recuperação ocorre em um destino novo, sem substituir os bancos originais. Proteja o diretório recuperado, pois seus arquivos ficam em claro. A criptografia de backup não significa que os bancos ativos estejam criptografados.
 
 ## API
 
@@ -129,13 +213,15 @@ O resumo PJ usa competência, não a data do movimento bancário. O saldo realiz
 Na raiz, com Python instalado:
 
 ```bash
-python -m pip install -r relatorios/requirements.txt
+python -m pip install --require-hashes -r relatorios/requirements.lock.txt
 python relatorios/gerar_relatorio.py relatorios/exemplo-pj.csv --saida relatorio-pj.html
 python -m pytest relatorios/tests -q
 dotnet build ControladorGastos/ControladorGastos.csproj
 ```
 
 Abra o HTML gerado no navegador. Para usar lançamentos fictícios do painel, exporte CSV e informe o caminho desse arquivo ao script. Os totais do relatório usam centavos inteiros e exibem valores em reais; registros inválidos são sinalizados. Não versione relatórios ou CSV com dados pessoais.
+
+As dependências Python estão travadas com versões e hashes. Para auditar os pacotes do relatório, instale o auditor com `python -m pip install --require-hashes -r requirements-audit.lock.txt` e execute `pip-audit -r relatorios/requirements.lock.txt --ignore-vuln CVE-2026-137940`; o CI também executa `npm audit` para o frontend. Essa exceção temporária cobre apenas a vulnerabilidade de `ImageMath` no Pillow, sem versão corrigida publicada no momento: o gerador usa entrada CSV e não chama essa funcionalidade. Remova a exceção assim que houver uma versão corrigida e evite adicionar processamento de imagens sem reavaliar o risco.
 
 Consulte [relatórios](relatorios/README.md), [cliente Swift](swift-client/README.md) e [validação técnica](docs/GUIA_DE_VALIDACAO.md). O CI cobre build, auditoria NuGet, migração de bancos legados, verificações básicas da API e testes Python; testes de integração mais amplos ainda são necessários.
 
@@ -158,6 +244,7 @@ docs/                         # Validação, auditoria PJ, segurança e recupera
 
 ## Documentação
 
+- [Índice explicado da documentação](docs/README.md)
 - [Guia rápido](GUIA_RAPIDO.md)
 - [Documentação técnica](DOCUMENTACAO.md)
 - [Configuração do VS Code](VSCODE_SETUP.md)

@@ -118,6 +118,10 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install report dependencies
-        run: python -m pip install -r relatorios/requirements.txt
+        run: python -m pip install --require-hashes -r relatorios/requirements.lock.txt
+      - name: Audit report dependencies
+        run: |
+          python -m pip install --require-hashes -r requirements-audit.lock.txt
+          pip-audit -r relatorios/requirements.lock.txt --ignore-vuln CVE-2026-137940
       - name: Test migrated report generator
         run: python -m pytest relatorios/tests -q

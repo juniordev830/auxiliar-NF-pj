@@ -1,0 +1,11 @@
+{
+  "name": "auxiliar-pj",
+  "private": true,
+  "scripts": {
+    "build:frontend": "tsc -p tsconfig.json",
+    "test:frontend": "npm run build:frontend && node --test tests/*.test.cjs"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2"
+  }
+}

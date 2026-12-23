@@ -36,6 +36,13 @@ test('duplicar não herda versão; editar e registrar pagamento enviam a versão
   const writes=[];
   const response = value => ({ok:true,status:200,json:async()=>value});
   const fetch = async (url,options={}) => {
+    if (options.method === 'DELETE') {
+      const id = Number(url.match(/\/lancamentos\/(\d+)/)?.[1]);
+      writes.push({url,method:'DELETE',body:null});
+      const index = rows.findIndex(row => row.id === id);
+      if (index >= 0) rows.splice(index,1);
+      return {ok:true,status:204};
+    }
     if (options.method === 'POST' || options.method === 'PUT') {
       const body=JSON.parse(options.body);
       writes.push({url,method:options.method,body});
@@ -47,7 +54,7 @@ test('duplicar não herda versão; editar e registrar pagamento enviam a versão
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../ControladorGastos/wwwroot/js/app.js'),'utf8'),{
     document:{getElementById:get,createElement:()=>new Element()},
     PjUtils:{localDate:()=> '2026-11-30',latestRequest}, fetch,URLSearchParams,DOMException,Intl,
-    setTimeout:()=>0,clearTimeout:()=>{}
+    setTimeout:()=>0,clearTimeout:()=>{},confirm:()=>true
   });
   get('access-token').value='test-token';get('authorize').click();
   await new Promise(resolve=>setImmediate(resolve));
@@ -83,4 +90,8 @@ test('duplicar não herda versão; editar e registrar pagamento enviam a versão
   assert.equal(writes[2].method,'PUT');
   assert.equal(writes[2].url,'/api/pj/lancamentos/17/pagamento');
   assert.deepEqual(writes[2].body,{dataPagamento:null,versao:7});
+
+  await buttons().find(b=>b.textContent==='Excluir').click();
+  assert.equal(writes[3].method,'DELETE');
+  assert.equal(writes[3].url,'/api/pj/lancamentos/17?versao=7');
 });

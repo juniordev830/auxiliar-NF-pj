@@ -4,7 +4,7 @@
 
 Gestão financeira PJ e controle residencial legado. A solução separa o módulo PJ do controle residencial. Compare os contextos EF Core e os modelos de lançamento antes de alterar um cálculo financeiro.
 
-**Tecnologias identificadas** · C#, Swift, Python, JavaScript, .NET 8, SQLite, Node.js.
+**Tecnologias identificadas** · C#, TypeScript, JavaScript, Swift, Python, .NET 8, SQLite, Node.js.
 
 **Revisão de referência** · `989c29ccae74`.
 
@@ -38,6 +38,11 @@ flowchart TD
 | [ControladorGastos/Program.cs](../ControladorGastos/Program.cs) | Implementação | `PessoaInput`, `TransacaoInput`, `TokenMatches` |
 | [ControladorGastos/wwwroot/js/app.js](../ControladorGastos/wwwroot/js/app.js) | Ponto de leitura para entrada ou composição | `resetForm`, `clearData`, `logout`, `touchSession`, `beginEdit` |
 | [ControladorGastos/wwwroot/js/utils.js](../ControladorGastos/wwwroot/js/utils.js) | Implementação | `localDate`, `latestRequest` |
+| [src/app.ts](../src/app.ts) | Fonte TypeScript do painel de lançamentos; gera `wwwroot/js/app.js` | `LancamentoPj`, `request`, `load`, `resetForm` |
+| [src/domain.ts](../src/domain.ts) | Validação de domínio e operações monetárias | `validateLancamento`, `moneyToCents`, `paginate`, `categoryTotals` |
+| [src/utils.ts](../src/utils.ts) | Fonte TypeScript de utilitários compartilhados | `localDate`, `latestRequest` |
+| [src/financeiro-utils.ts](../src/financeiro-utils.ts) | Fonte TypeScript de formatação de fluxo e vencimentos | `periodQuery`, `dayRows`, `bucketRows` |
+| [src/historico-utils.ts](../src/historico-utils.ts) | Fonte TypeScript para validar ID e comparar snapshots | `validId`, `differences` |
 | [relatorios/gerar_relatorio.py](../relatorios/gerar_relatorio.py) | Implementação | `centavos`, `moeda`, `valores_exatos`, `carregar_dados`, `fig_para_base64` |
 | [scripts/backup_crypto.py](../scripts/backup_crypto.py) | Implementação | `generate_key`, `_cipher`, `encrypt_member`, `decrypt_member` |
 | [scripts/backup_sqlite.py](../scripts/backup_sqlite.py) | Implementação | `digest`, `check`, `copy_sqlite`, `prepare`, `publish` |
@@ -53,6 +58,8 @@ flowchart TD
 A [modelagem e persistência](BANCO_DE_DADOS.md) detalha as responsabilidades e os vínculos do sistema.
 
 Ambiente e dependências: [ControladorGastos/ControladorGastos.csproj](../ControladorGastos/ControladorGastos.csproj), [relatorios/requirements.txt](../relatorios/requirements.txt), [scripts/requirements-backup.txt](../scripts/requirements-backup.txt).
+
+Para compilar o frontend e gerar os JavaScript servidos pela API, execute `npm ci` e `npm run build:frontend` na raiz do repositório. As fontes TypeScript devem ser editadas em `src/`; os arquivos gerados em `ControladorGastos/wwwroot/js/` são os artefatos consumidos diretamente pelo navegador.
 
 Referências existentes: [GUIA_RAPIDO.md](../GUIA_RAPIDO.md), [docs/API_PJ_AUDITORIA.md](API_PJ_AUDITORIA.md), [docs/BACKUP_E_RECUPERACAO.md](BACKUP_E_RECUPERACAO.md), [docs/GUIA_DE_VALIDACAO.md](GUIA_DE_VALIDACAO.md), [docs/REVISAO_SEGURANCA.md](REVISAO_SEGURANCA.md), [relatorios/README.md](../relatorios/README.md), [swift-client/README.md](../swift-client/README.md).
 

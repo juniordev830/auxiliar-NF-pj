@@ -73,20 +73,21 @@ def backup(residential, pj, destination, *, key_file=None):
         raise ValueError("Informe dois bancos distintos.")
     if all(p.exists() for p in sources) and sources[0].samefile(sources[1]):
         raise ValueError("Informe dois bancos distintos.")
-    key = read_key(key_file) if key_file is not None else None
+    if key_file is None:
+        raise ValueError("Backups novos exigem criptografia. Informe --chave-arquivo.")
+    key = read_key(key_file)
     destination, temp = prepare(destination)
     try:
-        manifest = {"version": 2 if key else 1, "files": {}}
+        manifest = {"version": 2, "files": {}}
         for source, name in zip(sources, NAMES):
             copy_sqlite(source, temp / name)
             manifest["files"][name] = digest(temp / name)
         (temp / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         os.chmod(temp / "manifest.json", 0o600)
-        if key:
-            for name in (*NAMES, "manifest.json"):
-                plain = temp / name
-                encrypt_member(plain, temp / (name + ".enc"), key, name)
-                plain.unlink()
+        for name in (*NAMES, "manifest.json"):
+            plain = temp / name
+            encrypt_member(plain, temp / (name + ".enc"), key, name)
+            plain.unlink()
         publish(temp, destination)
     finally:
         shutil.rmtree(temp, ignore_errors=True)
@@ -129,7 +130,7 @@ def parse_manifest(data, version):
     return files
 
 
-def restore(source, destination, *, key_file=None):
+def restore(source, destination, *, key_file=None, allow_legacy_plaintext=False):
     source = Path(source)
     if source.is_symlink() or not source.is_dir():
         raise ValueError("A origem deve ser um diretório de backup.")
@@ -143,6 +144,11 @@ def restore(source, destination, *, key_file=None):
     encrypted_manifest = source / "manifest.json.enc"
     if not key and (encrypted_manifest.exists() or encrypted_manifest.is_symlink()):
         raise ValueError("Informe o arquivo de chave desta cópia criptografada.")
+    if not key and not allow_legacy_plaintext:
+        raise ValueError(
+            "Backup legado sem autenticação criptográfica. "
+            "Use --allow-legacy-plaintext somente se confiar na origem."
+        )
     destination, temp = prepare(destination)
     try:
         if key:
@@ -173,10 +179,15 @@ def restore(source, destination, *, key_file=None):
     return destination
 
 
-def verify(source, *, key_file=None):
+def verify(source, *, key_file=None, allow_legacy_plaintext=False):
     """Rehearse a restore in private scratch space without retaining a copy."""
     with tempfile.TemporaryDirectory(prefix=".pj-verificar-") as directory:
-        restore(source, Path(directory) / "verificado", key_file=key_file)
+        restore(
+            source,
+            Path(directory) / "verificado",
+            key_file=key_file,
+            allow_legacy_plaintext=allow_legacy_plaintext,
+        )
     return Path(source)
 
 
@@ -187,14 +198,24 @@ def main():
     create.add_argument("--residencial", required=True)
     create.add_argument("--pj", required=True)
     create.add_argument("--destino", required=True)
-    create.add_argument("--chave-arquivo", type=Path)
+    create.add_argument("--chave-arquivo", type=Path, required=True)
     validate = sub.add_parser("verify", help="verificar sem manter uma restauração")
     validate.add_argument("--origem", required=True)
     validate.add_argument("--chave-arquivo", type=Path)
+    validate.add_argument(
+        "--allow-legacy-plaintext",
+        action="store_true",
+        help="permitir verificar backups antigos sem autenticação criptográfica",
+    )
     recover = sub.add_parser("restore")
     recover.add_argument("--origem", required=True)
     recover.add_argument("--destino", required=True)
     recover.add_argument("--chave-arquivo", type=Path)
+    recover.add_argument(
+        "--allow-legacy-plaintext",
+        action="store_true",
+        help="permitir restaurar backup antigo sem autenticação criptográfica",
+    )
     key = sub.add_parser("gerar-chave")
     key.add_argument("--destino", required=True, type=Path)
     args = parser.parse_args()
@@ -202,9 +223,18 @@ def main():
         if args.command == "backup":
             result = backup(args.residencial, args.pj, args.destino, key_file=args.chave_arquivo)
         elif args.command == "verify":
-            result = verify(args.origem, key_file=args.chave_arquivo)
+            result = verify(
+                args.origem,
+                key_file=args.chave_arquivo,
+                allow_legacy_plaintext=args.allow_legacy_plaintext,
+            )
         elif args.command == "restore":
-            result = restore(args.origem, args.destino, key_file=args.chave_arquivo)
+            result = restore(
+                args.origem,
+                args.destino,
+                key_file=args.chave_arquivo,
+                allow_legacy_plaintext=args.allow_legacy_plaintext,
+            )
         else:
             result = generate_key(args.destino)
     except (OSError, ValueError, sqlite3.Error) as error:

@@ -12,19 +12,24 @@ O projeto inclui API residencial, módulo PJ e gerador Python. Não emite nota f
 6. Verifique acesso anônimo (401), leitura autorizada (200) e tentativa de escrita com leitor (403).
 7. Teste valores inválidos, datas fora do intervalo, categorias vazias e textos com caracteres especiais.
 8. Em instalação local descartável, configure uma credencial individual `read` e outra `admin` conforme o [guia](API_PJ_AUDITORIA.md#credenciais-individuais). Confirme 401 sem credencial, 200 para leitura e 403 para escrita com `read`; confirme que tokens compartilhados deixam de ser aceitos. Revogue uma credencial via `POST /api/session/logout` e confirme 401 no acesso seguinte. Não use credenciais reais nos testes.
-9. Com dois bancos de teste, faça backup, recupere para um diretório novo e compare registros e totais. Repita com criptografia opcional, mantendo a chave fora do Git. Verifique também a recuperação após falhas, conforme o [guia de backup](BACKUP_E_RECUPERACAO.md).
+9. Com dois bancos de teste, faça um backup criptografado, recupere para um diretório novo e compare registros e totais. Guarde a chave fora do Git. Verifique também a recuperação após falhas, conforme o [guia de backup](BACKUP_E_RECUPERACAO.md).
 
 Na raiz, com dependências instaladas:
 
 ```bash
 dotnet build ControladorGastos/ControladorGastos.csproj
-python -m pip install -r relatorios/requirements.txt
+python -m pip install --require-hashes -r relatorios/requirements.lock.txt
+python -m pip install --require-hashes -r scripts/requirements-backup.lock.txt
+python -m pip install --require-hashes -r requirements-audit.lock.txt
+pip-audit -r relatorios/requirements.lock.txt --ignore-vuln CVE-2026-137940
+pip-audit -r scripts/requirements-backup.lock.txt
 python -m pytest relatorios/tests -q
-python -m pip install -r scripts/requirements-backup.txt
 python tests/test_backup_sqlite.py
 python tests/test_backup_verify_cli.py
 python tests/test_sqlite_upgrade.py
-node --test tests/frontend.test.cjs
+npm ci
+npm audit --audit-level=low
+npm run test:frontend
 python relatorios/gerar_relatorio.py relatorios/exemplo-pj.csv --saida relatorio-pj.html
 ```
 
@@ -40,7 +45,7 @@ O [workflow principal](../.github/workflows/ci.yml) executa build, auditoria NuG
 
 - Cobertura de integração mais ampla para operações PJ, paginação e exportação.
 - Validar as credenciais individuais já implementadas e adicionar autorização por empresa e recurso; não existe isolamento multiusuário.
-- Agendamento e teste periódico da recuperação; o backup manual já existe e oferece criptografia opcional. Definir retenção de dados, HTTPS e revisão de segurança para qualquer implantação externa.
+- Agendamento e teste periódico da recuperação. Definir retenção de dados, HTTPS e revisão de segurança para qualquer implantação externa.
 - Validação contábil antes de qualquer cadastro fiscal, cálculo de tributos ou emissão de notas.
 
 A suíte de integração PJ roda no CI com a API local. Os testes JavaScript usam simulações e não substituem uma verificação em navegador real, especialmente para autenticação, edição e duplicação. Consulte [backup](BACKUP_E_RECUPERACAO.md) e [revisão de segurança](REVISAO_SEGURANCA.md).

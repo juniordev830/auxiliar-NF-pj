@@ -3,11 +3,19 @@ on:
   push:
     paths:
       - 'ControladorGastos/wwwroot/**'
+      - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
       - 'tests/*frontend*.test.cjs'
       - '.github/workflows/frontend.yml'
   pull_request:
     paths:
       - 'ControladorGastos/wwwroot/**'
+      - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
       - 'tests/*frontend*.test.cjs'
       - '.github/workflows/frontend.yml'
 permissions:
@@ -19,6 +27,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm audit --audit-level=low
+      - run: npm run build:frontend
       - run: node --check ControladorGastos/wwwroot/js/app.js
       - run: node --check ControladorGastos/wwwroot/js/financeiro.js
       - run: node --test tests/frontend.test.cjs tests/financeiro-frontend.test.cjs
