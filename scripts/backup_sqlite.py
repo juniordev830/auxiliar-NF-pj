@@ -160,6 +160,20 @@ def restore(source, destination, *, key_file=None, allow_legacy_plaintext=False)
             "Backup legado sem autenticação criptográfica. "
             "Use --allow-legacy-plaintext somente se confiar na origem."
         )
+    # Treat the backup directory as a closed set of members. In particular, a
+    # successful encrypted verification must not hide leftover plaintext files
+    # or a key stored alongside the encrypted data.
+    expected = {name + (".enc" if key else "") for name in (*NAMES, "manifest.json")}
+    found = set()
+    with os.scandir(source) as entries:
+        for entry in entries:
+            if entry.name not in expected:
+                raise ValueError("Diretório de backup contém membros inesperados; confira a origem.")
+            found.add(entry.name)
+    missing = expected - found
+    if missing:
+        raise ValueError("Arquivo de backup ausente: " + ", ".join(sorted(missing)))
+
     destination, temp = prepare(destination)
     try:
         if key:

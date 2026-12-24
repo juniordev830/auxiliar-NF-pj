@@ -35,7 +35,7 @@ Guarde backups fora do Git, em armazenamento protegido. No Windows, restrinja o
 acesso ao diretório de backups e ao arquivo de chave pelas permissões do
 sistema. Faça testes periódicos de verificação e recuperação.
 
-A restauração valida o tamanho e a estrutura do manifesto e recusa links simbólicos e arquivos auxiliares SQLite no diretório de cópia. Após recuperar uma cópia anterior, rotacione as credenciais individuais que estavam ativas no momento do backup. O banco recuperado contém o estado de revogação da data da cópia.
+A verificação e a restauração validam o tamanho e a estrutura do manifesto e recusam links simbólicos e arquivos auxiliares SQLite no diretório de cópia. Use um diretório dedicado: no formato criptografado, devem existir somente `controlador-gastos.db.enc`, `auxiliar-pj.db.enc` e `manifest.json.enc`; no legado, somente os três nomes sem `.enc`. A presença de membros adicionais (inclusive bancos em claro, chaves, notas ou outra cópia misturada) provoca recusa antes de decifrar ou copiar. Nenhum arquivo inesperado é excluído ou tem seu nome exibido no diagnóstico. Inspecione e preserve o diretório original; se necessário, separe uma cópia dos três membros esperados em uma nova pasta privada, sem alterações concorrentes, para validar a recuperação. Essa checagem inicial não certifica a segurança de todo o volume ou de diretórios vizinhos. Após recuperar uma cópia anterior, rotacione as credenciais individuais que estavam ativas no momento do backup. O banco recuperado contém o estado de revogação da data da cópia.
 
 
 ## Compatibilidade com backups antigos sem criptografia

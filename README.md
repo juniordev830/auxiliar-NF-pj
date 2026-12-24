@@ -112,6 +112,8 @@ flowchart TD
     RD[("SQLite residencial")]
     CSV("CSV")
     PY("Relatório HTML<br/>relatorios")
+    B("Backup AES-GCM<br/>backup_sqlite.py")
+    V("Verificação / recuperação<br/>membros exatos e integridade")
   end
   W -->|"consulta e registra"| A
   S -->|"consulta"| A
@@ -123,10 +125,13 @@ flowchart TD
   R -->|"lê e grava"| RD
   PJ -->|"exporta"| CSV
   CSV -->|"processa localmente"| PY
+  PD -->|"cópia com API parada"| B
+  RD -->|"cópia com API parada"| B
+  B -->|"valida diretório e autentica"| V
   classDef c fill:#f1f3ff,stroke:#8b80ad,color:#222440
   classDef d fill:#e5f1e7,stroke:#72977b,color:#203925
   class W,S,A,PJ,C,R c
-  class PD,RD,CSV,PY d
+  class PD,RD,CSV,PY,B,V d
   style U fill:#e4e8fb,stroke:#9b8cba,color:#232642
   style P fill:#e4e8fb,stroke:#9b8cba,color:#232642
   style D fill:#e4e8fb,stroke:#9b8cba,color:#232642
@@ -195,7 +200,7 @@ O endpoint [de saúde](http://127.0.0.1:5000/api/health) retorna `{"status":"ok"
 
 No Windows, execute `scripts\\iniciar-local.cmd` a partir da raiz, em CMD ou PowerShell. O script verifica o SDK .NET 8, restaura dependências, gera tokens efêmeros e inicia a API sem alterar a política de execução do PowerShell. Consulte o [guia de recuperação](docs/BACKUP_E_RECUPERACAO.md) para fazer backup dos bancos antes de qualquer migração.
 
-O guia explica como gerar a chave de 32 bytes e criar backups autenticados AES-256-GCM. Backups antigos sem criptografia só podem ser verificados ou restaurados com uma opção explícita de compatibilidade e não devem ser considerados autenticados. A recuperação ocorre em um destino novo, sem substituir os bancos originais. A verificação rejeita bancos com tabelas do outro domínio (residencial/PJ), mesmo que as tabelas esperadas estejam presentes, e manifestos com chaves JSON repetidas. Proteja o diretório recuperado, pois seus arquivos ficam em claro. A criptografia de backup não significa que os bancos ativos estejam criptografados.
+O guia explica como gerar a chave de 32 bytes e criar backups autenticados AES-256-GCM. Backups antigos sem criptografia só podem ser verificados ou restaurados com uma opção explícita de compatibilidade e não devem ser considerados autenticados. A recuperação ocorre em um destino novo, sem substituir os bancos originais. A verificação rejeita bancos com tabelas do outro domínio (residencial/PJ), mesmo que as tabelas esperadas estejam presentes, e manifestos com chaves JSON repetidas. O diretório deve conter exatamente os três membros esperados do formato escolhido; arquivos adicionais, inclusive cópias em claro ou chaves colocadas junto ao backup, são recusados sem imprimir seus nomes. Proteja o diretório recuperado, pois seus arquivos ficam em claro. A criptografia de backup não significa que os bancos ativos estejam criptografados.
 
 ## API
 

@@ -206,6 +206,29 @@ class BackupTest(unittest.TestCase):
                     self.assertFalse(destination.exists())
                     self.assertEqual([digest(saved / name) for name in NAMES], before)
 
+    def test_restore_rejects_unexpected_backup_members_without_copying(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dbs = self.create_databases(root)
+            key = generate_key(root / "key")
+            encrypted = backup(*dbs, root / "encrypted", key_file=key)
+            legacy = self.create_legacy_backup(dbs, root / "legacy")
+            for source, options in [(encrypted, {"key_file": key}),
+                                    (legacy, {"allow_legacy_plaintext": True})]:
+                for index, extra in enumerate(("private-note.txt", NAMES[0] if source == encrypted
+                                              else NAMES[0] + ".enc")):
+                    with self.subTest(source=source.name, extra=index):
+                        unexpected = source / extra
+                        unexpected.write_bytes(b"synthetic-sensitive-content")
+                        original = {p.name: digest(p) for p in source.iterdir()}
+                        target = root / f"{source.name}-{index}"
+                        with self.assertRaisesRegex(ValueError, "membros inesperados") as error:
+                            restore(source, target, **options)
+                        self.assertNotIn(extra, str(error.exception))
+                        self.assertFalse(target.exists())
+                        self.assertEqual({p.name: digest(p) for p in source.iterdir()}, original)
+                        unexpected.unlink()
+
     def test_restore_rejects_noninteger_manifest_versions(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
