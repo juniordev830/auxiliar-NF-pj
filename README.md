@@ -195,7 +195,7 @@ O endpoint [de saúde](http://127.0.0.1:5000/api/health) retorna `{"status":"ok"
 
 No Windows, execute `scripts\\iniciar-local.cmd` a partir da raiz, em CMD ou PowerShell. O script verifica o SDK .NET 8, restaura dependências, gera tokens efêmeros e inicia a API sem alterar a política de execução do PowerShell. Consulte o [guia de recuperação](docs/BACKUP_E_RECUPERACAO.md) para fazer backup dos bancos antes de qualquer migração.
 
-O guia explica como gerar a chave de 32 bytes e criar backups autenticados AES-256-GCM. Backups antigos sem criptografia só podem ser verificados ou restaurados com uma opção explícita de compatibilidade e não devem ser considerados autenticados. A recuperação ocorre em um destino novo, sem substituir os bancos originais. Proteja o diretório recuperado, pois seus arquivos ficam em claro. A criptografia de backup não significa que os bancos ativos estejam criptografados.
+O guia explica como gerar a chave de 32 bytes e criar backups autenticados AES-256-GCM. Backups antigos sem criptografia só podem ser verificados ou restaurados com uma opção explícita de compatibilidade e não devem ser considerados autenticados. A recuperação ocorre em um destino novo, sem substituir os bancos originais. A verificação rejeita bancos com tabelas do outro domínio (residencial/PJ), mesmo que as tabelas esperadas estejam presentes, e manifestos com chaves JSON repetidas. Proteja o diretório recuperado, pois seus arquivos ficam em claro. A criptografia de backup não significa que os bancos ativos estejam criptografados.
 
 ## API
 

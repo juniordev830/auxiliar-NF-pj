@@ -76,3 +76,7 @@ no Linux ou `TEMP` no Windows). Os bancos são copiados ou decifrados ali em
 um diretório privado e temporário e removidos ao término normal, inclusive
 em caso de erro. Use um volume temporário protegido para backups sensíveis.
 esse comando não substitui um teste de recuperação com a aplicação.
+
+### Verificações de segregação
+
+O backup e a restauração exigem os esquemas correspondentes ao banco residencial e ao PJ e recusam tabelas de negócio do outro domínio, ainda que o arquivo seja um SQLite íntegro e o manifesto tenha checksums corretos. Tabelas técnicas ou extensões não conflitantes continuam permitidas. Manifestos JSON de qualquer versão com campos repetidos são recusados. Uma falha não publica a cópia em destino novo nem altera os bancos originais. Não use a ferramenta para corrigir automaticamente um banco misto: investigue a origem e a migração em uma cópia isolada.

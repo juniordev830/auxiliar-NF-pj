@@ -157,6 +157,55 @@ class BackupTest(unittest.TestCase):
                 backup(residential, pj, root / "saved", key_file=key)
             self.assertFalse((root / "saved").exists())
 
+    def test_rejects_mixed_domain_databases(self):
+        for index, extra in enumerate(("Lancamentos", "Pessoas")):
+            with self.subTest(database=NAMES[index]), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                dbs = self.create_databases(root)
+                key = generate_key(root / "key")
+                with closing(sqlite3.connect(dbs[index])) as db, db:
+                    db.execute(f"CREATE TABLE {extra} (id INTEGER PRIMARY KEY)")
+                original = [digest(path) for path in dbs]
+                with self.assertRaisesRegex(ValueError, "Esquema incompatível"):
+                    backup(*dbs, root / "mixed", key_file=key)
+                self.assertFalse((root / "mixed").exists())
+                self.assertEqual([digest(path) for path in dbs], original)
+
+                # An older backup may have accepted mixed schemas. Even a valid
+                # checksum must not allow the other domain into a restored copy.
+                legacy = root / "legacy"
+                legacy.mkdir()
+                for path, name in zip(dbs, NAMES):
+                    (legacy / name).write_bytes(path.read_bytes())
+                (legacy / "manifest.json").write_text(json.dumps({
+                    "version": 1, "files": {name: digest(legacy / name) for name in NAMES},
+                }), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Esquema incompatível"):
+                    restore(legacy, root / "mixed-restore", allow_legacy_plaintext=True)
+                self.assertFalse((root / "mixed-restore").exists())
+                self.assertEqual([digest(legacy / name) for name in NAMES], original)
+
+    def test_restore_rejects_ambiguous_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dbs = self.create_databases(root)
+            saved = self.create_legacy_backup(dbs, root / "saved")
+            path = saved / "manifest.json"
+            valid = path.read_text(encoding="utf-8")
+            variants = [
+                valid.replace('"version": 1', '"version": 2, "version": 1'),
+                valid.replace('"controlador-gastos.db":', '"controlador-gastos.db": "' + '0' * 64 + '", "controlador-gastos.db":'),
+            ]
+            for index, value in enumerate(variants):
+                with self.subTest(index=index):
+                    path.write_text(value, encoding="utf-8")
+                    destination = root / f"ambiguous-{index}"
+                    before = [digest(saved / name) for name in NAMES]
+                    with self.assertRaisesRegex(ValueError, "Manifesto de backup inválido"):
+                        restore(saved, destination, allow_legacy_plaintext=True)
+                    self.assertFalse(destination.exists())
+                    self.assertEqual([digest(saved / name) for name in NAMES], before)
+
     def test_restore_rejects_noninteger_manifest_versions(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
