@@ -1,5 +1,6 @@
 """Package an isolated, framework-dependent .NET publish directory (no data files)."""
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 APP = 'ControladorGastos'
+ENDPOINTS = APP + '.staticwebassets.endpoints.json'
 REQUIRED = {APP + ext for ext in ('.dll', '.deps.json', '.runtimeconfig.json')}
 NOTICE = re.compile(r'^(?:licen[cs]e|notice|thirdpartynotices|copying)(?:[._-].*)?$', re.I)
 
@@ -22,6 +24,62 @@ def safe_read(base, rel):
     if any(x.is_symlink() for x in (path, *path.parents) if x != base and base in x.parents) or not path.is_file():
         raise ValueError(f'Arquivo obrigatório inválido: {rel}')
     return path.read_bytes()
+
+
+def validate_endpoints(data, published, web_files):
+    """Accept the SDK publish manifest only when it describes known web assets."""
+    def invalid():
+        raise ValueError('Manifesto de endpoints estáticos inválido.')
+
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            invalid()
+        return result
+
+    manifest = json.loads(data, object_pairs_hook=unique)
+    if (not isinstance(manifest, dict) or set(manifest) != {'Version', 'ManifestType', 'Endpoints'}
+            or type(manifest['Version']) is not int or manifest['Version'] != 1
+            or manifest['ManifestType'] != 'Publish' or not isinstance(manifest['Endpoints'], list)):
+        invalid()
+    known = {name.removeprefix('wwwroot/') for name in web_files}
+    required = {'Route', 'AssetFile', 'Selectors', 'ResponseHeaders', 'EndpointProperties'}
+    for endpoint in manifest['Endpoints']:
+        if (not isinstance(endpoint, dict) or not required <= set(endpoint)
+                or set(endpoint) - required - {'Order'} or endpoint['Selectors'] != []
+                or ('Order' in endpoint and (type(endpoint['Order']) is not int or endpoint['Order'] != 0))):
+            invalid()
+        asset, route = endpoint['AssetFile'], endpoint['Route']
+        if not isinstance(asset, str) or not isinstance(route, str) or asset not in known or route != asset:
+            invalid()
+        content = safe_read(published, 'wwwroot/' + asset)
+        digest = base64.b64encode(hashlib.sha256(content).digest()).decode()
+        for group in ('ResponseHeaders', 'EndpointProperties'):
+            if not isinstance(endpoint[group], list):
+                invalid()
+            seen = set()
+            for item in endpoint[group]:
+                if not isinstance(item, dict) or set(item) != {'Name', 'Value'}:
+                    invalid()
+                name, value = item['Name'], item['Value']
+                if not isinstance(name, str) or not isinstance(value, str) or name.lower() in seen:
+                    invalid()
+                seen.add(name.lower())
+                if group == 'EndpointProperties':
+                    valid = (name == 'integrity' and value == 'sha256-' + digest) or (name == 'label' and value == asset)
+                else:
+                    checks = {
+                        'Content-Length': value == str(len(content)),
+                        'ETag': value == '"' + digest + '"',
+                        'Content-Type': bool(re.fullmatch(r'(?:text/html|text/css|text/javascript|application/javascript)(?:; charset=utf-8)?', value, re.I)),
+                        'Last-Modified': bool(re.fullmatch(r'[A-Z][a-z]{2}, [0-9]{2} [A-Z][a-z]{2} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT', value)),
+                        'Cache-Control': value in {'no-cache', 'max-age=0', 'max-age=31536000, immutable'},
+                        'Accept-Ranges': value == 'bytes',
+                        'Vary': value == 'Accept-Encoding',
+                    }
+                    valid = checks.get(name, False)
+                if not valid:
+                    invalid()
 
 
 def package(root, published, nuget, destination):
@@ -43,6 +101,7 @@ def package(root, published, nuget, destination):
     web = root / APP / 'wwwroot'
     web_files = {'wwwroot/' + p.relative_to(web).as_posix() for p in web.rglob('*') if p.is_file()}
     allowed.update(web_files)
+    allowed.add(ENDPOINTS)
     files = {}
     for path in published.rglob('*'):
         if path.is_symlink():
@@ -53,6 +112,8 @@ def package(root, published, nuget, destination):
         if rel not in allowed:
             raise ValueError(f'Arquivo inesperado na publicação: {rel}')
         data = safe_read(published, rel)
+        if rel == ENDPOINTS:
+            validate_endpoints(data, published, web_files)
         if rel in web_files and data != safe_read(root / APP, rel):
             raise ValueError(f'Asset diverge do fonte: {rel}')
         files['app/' + rel] = data

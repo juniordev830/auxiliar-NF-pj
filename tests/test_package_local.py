@@ -25,6 +25,18 @@ class LocalPackageTests(unittest.TestCase):
             with zipfile.ZipFile(first) as z:
                 self.assertIsNone(z.testzip()); self.assertIn('SHA256SUMS', z.namelist()); self.assertEqual(z.read('VERSION.txt'), b'1.0.0\n'); self.assertIn('app/wwwroot/index.html', z.namelist())
             with self.assertRaises(FileExistsError): module.package(root, pub, root / 'nuget', first)
+            manifest_path = pub / 'ControladorGastos.staticwebassets.endpoints.json'
+            endpoint = {'Route':'index.html','AssetFile':'index.html','Selectors':[], 'ResponseHeaders':[{'Name':'Content-Length','Value':'7'}], 'EndpointProperties':[]}
+            manifest = {'Version':1,'ManifestType':'Publish','Endpoints':[endpoint]}
+            manifest_path.write_text(json.dumps(manifest))
+            module.package(root, pub, root / 'nuget', root / 'sdk.zip')
+            with zipfile.ZipFile(root / 'sdk.zip') as z:
+                self.assertIn('app/' + manifest_path.name, z.namelist())
+            for invalid in [dict(manifest, Private='secret'), dict(manifest, Endpoints=[dict(endpoint, AssetFile='dados.db')]), dict(manifest, Endpoints=[dict(endpoint, Route='../index.html')]), dict(manifest, Endpoints=[dict(endpoint, ResponseHeaders=[{'Name':'X-Secret','Value':'private'}])])]:
+                manifest_path.write_text(json.dumps(invalid))
+                with self.assertRaises(ValueError): module.package(root, pub, root / 'nuget', root / 'bad.zip')
+                self.assertFalse((root / 'bad.zip').exists())
+            manifest_path.unlink()
             for name in ['dados.db', '.env', 'backup.zip', 'unexpected.json']:
                 path = pub / name; path.write_text('private fixture')
                 with self.assertRaises(ValueError): module.package(root, pub, root / 'nuget', root / 'bad.zip')
