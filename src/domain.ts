@@ -88,17 +88,12 @@ export function toIsoDate(date: Date): string {
 
 export function moneyToCents(value: number): number | null {
   if (!Number.isFinite(value) || value <= 0 || value > MONEY_LIMIT) return null;
-  const text = value.toFixed(10);
-  const match = /^(\d+)\.(\d{10})$/.exec(text);
-  if (!match) return null;
-  const cents = Math.round(Number(match[1]) * 100 + Number(match[2].slice(0, 2)));
-  const expected = Math.round(value * 100);
-  if (cents !== expected) return null;
-  if (!/^(\d+)\.(\d{2})0{8}$/.test(text)) {
-    const scaled = Math.round(value * 100);
-    if (Math.abs(value * 100 - scaled) > 1e-7) return null;
-  }
-  return cents;
+  // Compare against the canonical numeric representation of an integer cent value.
+  // A tiny positive fraction must never be accepted as zero cents.
+  const cents = Math.round(value * 100);
+  return cents > 0 && Number.isSafeInteger(cents) && value === cents / 100
+    ? cents
+    : null;
 }
 
 export function formatCents(cents: number): string {
@@ -227,20 +222,21 @@ export function sumMoney(values: readonly number[]): number {
 export function categoryTotals(
   rows: readonly { categoria: string; tipo: TipoLancamento; valor: number }[],
 ): Record<string, { receita: number; despesa: number; saldo: number }> {
-  const totals: Record<string, { receita: number; despesa: number; saldo: number }> = {};
+  const totals = new Map<string, { receita: number; despesa: number; saldo: number }>();
   for (const row of rows) {
     const cents = moneyToCents(row.valor);
     if (cents === null) throw new Error("Valor monetário inválido.");
-    const total = totals[row.categoria] ?? { receita: 0, despesa: 0, saldo: 0 };
+    const total = totals.get(row.categoria) ?? { receita: 0, despesa: 0, saldo: 0 };
     if (row.tipo === "RECEITA") total.receita += cents;
     else total.despesa += cents;
     total.saldo = total.receita - total.despesa;
-    totals[row.categoria] = total;
+    totals.set(row.categoria, total);
   }
-  for (const total of Object.values(totals)) {
+  for (const total of totals.values()) {
     total.receita /= 100;
     total.despesa /= 100;
     total.saldo /= 100;
   }
-  return totals;
+  // Object.fromEntries creates own data properties, including literal category names.
+  return Object.fromEntries(totals);
 }
