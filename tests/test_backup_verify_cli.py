@@ -43,8 +43,20 @@ class VerifyCliTest(unittest.TestCase):
             self.assertIn("chave", missing_key.stderr)
             self.assertEqual(list(temp.iterdir()), [])
 
-            # The restore loop stages the first database before discovering
-            # that the second encrypted member is missing.
+            unexpected = saved / "private-note.txt"
+            unexpected.write_bytes(b"synthetic-sensitive-content")
+            extra_before = {p.name: p.read_bytes() for p in saved.iterdir()}
+            mixed = subprocess.run(
+                command + args, env=env, capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(mixed.returncode, 2)
+            self.assertIn("membros inesperados", mixed.stderr)
+            self.assertNotIn(unexpected.name, mixed.stderr)
+            self.assertEqual(extra_before, {p.name: p.read_bytes() for p in saved.iterdir()})
+            self.assertEqual(list(temp.iterdir()), [])
+            unexpected.unlink()
+
+            # A missing expected member is rejected without leaving a copy.
             missing_name = NAMES[1] + ".enc"
             (saved / missing_name).unlink()
             unchanged = {name: data for name, data in before.items() if name != missing_name}
