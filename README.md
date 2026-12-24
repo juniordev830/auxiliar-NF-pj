@@ -83,6 +83,17 @@ Sistema local de gestão financeira para profissionais PJ, freelancers e pequena
 
 Na lista do painel PJ, use **Duplicar** para reaproveitar a descrição, o tipo, a categoria, o cliente ou fornecedor e o valor de um lançamento. A cópia abre com a competência de hoje e com vencimento e pagamento em branco. Revise os campos e clique em **Salvar lançamento** para criar o novo registro. A exclusão lógica e a consulta do histórico estão disponíveis pela API. O histórico registra alterações após a migração. O módulo residencial não possui interface web própria.
 
+## Candidato de distribuição local (1.0.1)
+
+O [guia de instalação local](docs/INSTALACAO_LOCAL.md) descreve como criar e conferir
+um ZIP determinístico a partir de duas publicações .NET 8, extrair e executar
+sem misturar código com bancos de dados. O pacote contém somente os arquivos
+previstos pelo manifesto de execução e assets web, além dos avisos e inventário
+de dependências. O CI valida instalação isolada, autenticação e persistência.
+Não é uma distribuição comercial aprovada: dados financeiros ativos não são
+criptografados, e os direitos de redistribuição dos componentes precisam de revisão.
+Consulte [histórico](CHANGELOG.md) e instruções de backup/retorno antes de atualizar.
+
 ## Tecnologias e arquitetura
 
 - C# / .NET 8, ASP.NET Core Minimal APIs e Entity Framework Core 8.
