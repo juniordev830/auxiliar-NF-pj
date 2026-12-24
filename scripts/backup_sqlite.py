@@ -36,7 +36,9 @@ def check(path, expected_name, *, immutable=False):
         if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise ValueError(f"Falha de integridade: {path}")
         tables = {name.lower() for (name,) in db.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")}
-        if not REQUIRED_TABLES[expected_name].issubset(tables):
+        other_domain_tables = set().union(*(required for name, required in REQUIRED_TABLES.items()
+                                          if name != expected_name))
+        if not REQUIRED_TABLES[expected_name].issubset(tables) or tables & other_domain_tables:
             raise ValueError(f"Esquema incompatível com {expected_name}: confira se os bancos PJ e residencial foram trocados.")
         if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
             raise ValueError(f"Falha de integridade referencial: {path}")
@@ -117,10 +119,19 @@ def read_key(path):
     return key
 
 
+def unique_manifest_fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError("Manifesto de backup inválido: chave repetida.")
+        fields[key] = value
+    return fields
+
+
 def parse_manifest(data, version):
     if len(data) > 4096:
         raise ValueError("Manifesto de backup excede 4 KiB.")
-    manifest = json.loads(data)
+    manifest = json.loads(data, object_pairs_hook=unique_manifest_fields)
     files = manifest.get("files") if isinstance(manifest, dict) else None
     manifest_version = manifest.get("version") if isinstance(manifest, dict) else None
     if (not isinstance(files, dict) or type(manifest_version) is not int or manifest_version != version or
