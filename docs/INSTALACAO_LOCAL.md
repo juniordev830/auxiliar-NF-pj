@@ -46,6 +46,20 @@ dotnet ControladorGastos.dll
 Em terminal privado, consulte o token de administração antes de abrir
 http://127.0.0.1:5000 e informá-lo na interface; nunca compartilhe os tokens.
 Credenciais são obrigatórias e distintas. Não configure encaminhamento de porta.
+No Linux, a aplicação restringe a `umask` do próprio processo (acrescenta `077`
+à máscara herdada) antes de abrir o SQLite. Arquivos novos normalmente ficam
+acessíveis apenas ao usuário do processo (bancos `0600`); isso é conferido no CI
+com máscara inicial permissiva. Não corrige arquivos existentes nem substitui a
+proteção do diretório: use um diretório privado (`0700`), fora de `wwwroot`, e
+não escolha caminhos compartilhados, links simbólicos ou montagens públicas.
+Com a API parada e backup verificado, confira as permissões dos bancos antigos,
+revogações e auxiliares SQLite e restrinja-as explicitamente ao proprietário.
+No Windows, configure as ACLs do diretório de dados para a conta que executa a
+API; a proteção Linux não é aplicada nesse sistema. Isso não é criptografia:
+administradores locais, processos da mesma conta, cópias antigas e backups em
+claro continuam podendo ler os registros. Use disco criptografado quando
+necessário e backups autenticados conforme o guia de recuperação.
+
 O pacote não contém bancos, segredos, XMLs fiscais, relatórios reais ou backups.
 Use exclusivamente dados fictícios neste candidato. Os scripts de backup e
 relatórios offline ficam no projeto-fonte e não fazem parte do pacote web.

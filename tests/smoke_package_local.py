@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import secrets
+import stat
 import subprocess
 import sys
 import tempfile
@@ -40,7 +41,7 @@ def main(directory):
                 pass
             else:
                 raise RuntimeError('Porta 5000 ocupada; teste não executado.')
-            process = subprocess.Popen(['dotnet', 'ControladorGastos.dll'], cwd=app, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            process = subprocess.Popen(['dotnet', 'ControladorGastos.dll'], cwd=app, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **({'umask': 0} if sys.platform == 'linux' else {}))
             try:
                 for _ in range(40):
                     if process.poll() is not None:
@@ -56,6 +57,13 @@ def main(directory):
                 process.terminate(); process.wait(timeout=10); raise
         def stop(process):
             process.terminate(); process.wait(timeout=10)
+        def assert_private_databases():
+            if sys.platform != 'linux':
+                return
+            directory = Path(data)
+            assert (directory / 'residencial.db').is_file() and (directory / 'pj.db').is_file()
+            for path in directory.iterdir():
+                assert stat.S_IMODE(path.stat().st_mode) & 0o077 == 0, f'Banco ou auxiliar com permissões de grupo/outros: {path.name}'
         process = start()
         try:
             assert request('/')[0] == 200 and request('/financeiro.html')[0] == 200
@@ -70,6 +78,7 @@ def main(directory):
             status, body = request('/api/pj/lancamentos', env['GASTOS_ADMIN_TOKEN'], pj_fixture)
             assert status == 201
             pj_id = json.loads(body)['id']
+            assert_private_databases()
         finally:
             stop(process)
         process = start()
@@ -81,9 +90,11 @@ def main(directory):
             assert json.loads(body)['items'][0]['id'] == pj_id and json.loads(body)['items'][0]['valor'] == 20.31
             status, body = request(f'/api/pj/lancamentos/{pj_id}/historico', env['GASTOS_READ_TOKEN'])
             assert status == 200 and json.loads(body)['items'][0]['acao'] == 'CRIACAO'
+            assert_private_databases()
         finally:
             stop(process)
         assert (Path(data) / 'residencial.db').is_file() and (Path(data) / 'pj.db').is_file()
+        assert_private_databases()
     after = {p.relative_to(app): hashlib.sha256(p.read_bytes()).digest() for p in app.rglob('*') if p.is_file()}
     assert after == before, 'Arquivos da aplicação alterados'
     print('Pacote: HTML, saúde, 401/403, criação, reinício e persistência, payload imutável.')
