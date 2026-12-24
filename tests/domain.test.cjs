@@ -252,3 +252,26 @@ test("valida corretamente anos bissextos", () => {
   assert.notEqual(domain.parseDate("2026-12-31"), null);
   assert.notEqual(domain.parseDate("2028-02-29"), null);
 });
+
+test("agrupa categorias literais que coincidem com propriedades de objetos", () => {
+  const totals = domain.categoryTotals([
+    { categoria: "constructor", tipo: "RECEITA", valor: 1.50 },
+    { categoria: "constructor", tipo: "DESPESA", valor: 0.25 },
+    { categoria: "toString", tipo: "DESPESA", valor: 0.50 },
+    { categoria: "__proto__", tipo: "RECEITA", valor: 0.10 },
+  ]);
+  assert.equal(Object.getPrototypeOf(totals), Object.prototype);
+  assert.deepEqual(totals, {
+    constructor: { receita: 1.5, despesa: 0.25, saldo: 1.25 },
+    toString: { receita: 0, despesa: 0.5, saldo: -0.5 },
+    ["__proto__"]: { receita: 0.1, despesa: 0, saldo: 0.1 },
+  });
+});
+
+test("não arredonda frações de centavos para valores válidos", () => {
+  for (const value of [1e-12, 0.01000000001, 0.01999999999]) {
+    assert.equal(domain.moneyToCents(value), null);
+  }
+  assert.equal(domain.moneyToCents(0.29), 29);
+  assert.equal(domain.moneyToCents(99_999_999.99), 9999999999);
+});

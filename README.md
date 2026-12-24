@@ -29,6 +29,7 @@ Sistema local de gestão financeira para profissionais PJ, freelancers e pequena
 - Consulta do histórico de alterações.
 - Paginação e filtros por ano, mês, tipo e status.
 - Resumo mensal com saldo previsto, saldo realizado, valores a receber e a pagar.
+- Consultas por API do [fluxo de caixa realizado pela data de pagamento](docs/FLUXO_CAIXA.md) e das [contas a vencer por data de referência](docs/CONTAS_A_VENCER.md), independentemente da competência.
 - Registro e reabertura de pagamentos.
 - Exportação dos lançamentos em CSV.
 
@@ -92,17 +93,47 @@ Na lista do painel PJ, use **Duplicar** para reaproveitar a descrição, o tipo,
 - Swift 5.9+ para o cliente de terminal opcional.
 - GitHub Actions para compilação, auditoria de dependências e testes.
 
+### Mapa da arquitetura local
+
 ```mermaid
 flowchart TD
-    A[Painel HTML] --> B[ASP.NET Core]
-    C[Cliente Swift residencial] --> B
-    B --> D[API PJ]
-    B --> E[API residencial]
-    D --> F[(auxiliar-pj.db)]
-    E --> G[(controlador-gastos.db)]
-    D --> H[Exportação CSV]
-    H --> I[Python: relatório HTML]
+  subgraph U["Interfaces"]
+    W("Painéis PJ<br/>wwwroot")
+    S("CLI residencial<br/>swift-client")
+  end
+  subgraph P["Servidor local .NET 8"]
+    A("Autenticação e rotas<br/>Program.cs")
+    PJ("Gestão PJ e histórico<br/>PJ/AuxiliarPjEndpoints.cs")
+    C("Fluxo de caixa e contas<br/>PJ/*Endpoints.cs")
+    R("API residencial<br/>Program.cs")
+  end
+  subgraph D["Persistência e resultados"]
+    PD[("SQLite PJ")]
+    RD[("SQLite residencial")]
+    CSV("CSV")
+    PY("Relatório HTML<br/>relatorios")
+  end
+  W -->|"consulta e registra"| A
+  S -->|"consulta"| A
+  A -->|"autoriza"| PJ
+  A -->|"autoriza"| C
+  A -->|"autoriza"| R
+  PJ -->|"lê e grava"| PD
+  C -->|"agrega"| PD
+  R -->|"lê e grava"| RD
+  PJ -->|"exporta"| CSV
+  CSV -->|"processa localmente"| PY
+  classDef c fill:#f1f3ff,stroke:#8b80ad,color:#222440
+  classDef d fill:#e5f1e7,stroke:#72977b,color:#203925
+  class W,S,A,PJ,C,R c
+  class PD,RD,CSV,PY d
+  style U fill:#e4e8fb,stroke:#9b8cba,color:#232642
+  style P fill:#e4e8fb,stroke:#9b8cba,color:#232642
+  style D fill:#e4e8fb,stroke:#9b8cba,color:#232642
+  linkStyle default stroke:#51466e,stroke-width:2px
 ```
+
+Implementação: [servidor e autenticação](ControladorGastos/Program.cs), [endpoints PJ](ControladorGastos/PJ/AuxiliarPjEndpoints.cs), [fluxo de caixa](ControladorGastos/PJ/FluxoCaixaEndpoints.cs), [contas a vencer](ControladorGastos/PJ/ContasAVencerEndpoints.cs), [painel](ControladorGastos/wwwroot), [relatórios](relatorios) e [cliente Swift](swift-client).
 
 ### Histórico Git
 
@@ -175,6 +206,9 @@ Todas as rotas abaixo, exceto saúde, exigem o cabeçalho `Authorization: Bearer
 | GET | /api/health | Disponibilidade |
 | GET | /api/pj/resumo | Resumo por competência |
 | GET | /api/pj/lancamentos | Listagem paginada e filtros |
+| GET | /api/pj/lancamentos/{id} | Consultar lançamento ativo |
+| GET | /api/pj/fluxo-caixa | Receitas, despesas e saldo pela data de pagamento |
+| GET | /api/pj/contas-a-vencer | Valores a receber e pagar por faixa de vencimento |
 | POST | /api/pj/lancamentos | Criar lançamento |
 | PUT | /api/pj/lancamentos/{id}/pagamento | Registrar/reabrir pagamento |
 | PUT | /api/pj/lancamentos/{id} | Editar lançamento |
@@ -196,7 +230,7 @@ registro. Eles aceitam a credencial de leitura ou de administração já
 configurada, retornam os mesmos campos da listagem e respondem `404`
 quando o ID não existe. A política de escrita não muda.
 
-Consulte os parâmetros, regras e exemplos na [documentação técnica](DOCUMENTACAO.md).
+Consulte os parâmetros, regras e exemplos na [documentação técnica](DOCUMENTACAO.md) e os guias de [fluxo de caixa](docs/FLUXO_CAIXA.md) e [contas a vencer](docs/CONTAS_A_VENCER.md). Essas duas consultas exigem parâmetros explícitos e estão disponíveis pela API; o resumo da interface continua organizado por competência.
 
 ## Dados e segurança
 
@@ -223,7 +257,7 @@ Abra o HTML gerado no navegador. Para usar lançamentos fictícios do painel, ex
 
 As dependências Python estão travadas com versões e hashes. Para auditar os pacotes do relatório, instale o auditor com `python -m pip install --require-hashes -r requirements-audit.lock.txt` e execute `pip-audit -r relatorios/requirements.lock.txt --ignore-vuln CVE-2026-137940`; o CI também executa `npm audit` para o frontend. Essa exceção temporária cobre apenas a vulnerabilidade de `ImageMath` no Pillow, sem versão corrigida publicada no momento: o gerador usa entrada CSV e não chama essa funcionalidade. Remova a exceção assim que houver uma versão corrigida e evite adicionar processamento de imagens sem reavaliar o risco.
 
-Consulte [relatórios](relatorios/README.md), [cliente Swift](swift-client/README.md) e [validação técnica](docs/GUIA_DE_VALIDACAO.md). O CI cobre build, auditoria NuGet, migração de bancos legados, verificações básicas da API e testes Python; testes de integração mais amplos ainda são necessários.
+Consulte [relatórios](relatorios/README.md), [cliente Swift](swift-client/README.md) e [validação técnica](docs/GUIA_DE_VALIDACAO.md). O CI cobre build, auditoria NuGet, migração de bancos legados, verificações básicas da API, testes Python e a suíte TypeScript/JavaScript, incluindo a validação de centavos e de categorias. Testes de integração mais amplos ainda são necessários. Para executar a suíte de frontend localmente (Node.js), use `npm ci` e `npm run test:frontend`; o navegador usa os arquivos JavaScript compilados.
 
 ## Estrutura
 
