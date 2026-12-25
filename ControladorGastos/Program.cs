@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using ControladorGastos.Data;
 using ControladorGastos.Models;
 using ControladorGastos.PJ;
@@ -14,16 +16,17 @@ var pjConnectionString = builder.Configuration.GetConnectionString("AuxiliarPj")
 builder.Services.AddDbContext<ControladorGastosContext>(options => options.UseSqlite(connectionString));
 builder.Services.AddDbContext<AuxiliarPjContext>(options => options.UseSqlite(pjConnectionString));
 
+var residentialAccounts = ResidentialIdentity.Configure(builder);
 var individualCredentials = new ApiCredentials(builder.Configuration);
 individualCredentials.ValidateRevocationStorage(connectionString, pjConnectionString);
-if (!individualCredentials.IsConfigured &&
+if (residentialAccounts is null && !individualCredentials.IsConfigured &&
     builder.Configuration.GetValue<bool>("GASTOS_REQUIRE_INDIVIDUAL_CREDENTIALS"))
 {
     throw new InvalidOperationException("Configure pelo menos uma credencial individual em GASTOS_CREDENCIAIS.");
 }
 var readToken = builder.Configuration["GASTOS_READ_TOKEN"];
 var adminToken = builder.Configuration["GASTOS_ADMIN_TOKEN"];
-if (!individualCredentials.IsConfigured && (
+if (residentialAccounts is null && !individualCredentials.IsConfigured && (
     string.IsNullOrWhiteSpace(readToken) ||
     string.IsNullOrWhiteSpace(adminToken) ||
     Encoding.UTF8.GetByteCount(readToken) < 32 ||
@@ -79,7 +82,31 @@ app.Use(async (context, next) =>
         ? authHeader["Bearer ".Length..] : null;
     var logout = ApiCredentials.IsLogout(context.Request);
     bool isAdmin, isReader;
-    if (individualCredentials.IsConfigured)
+    if (residentialAccounts is not null)
+    {
+        // Exclusive mode: no shared token fallback, including for unknown subjects.
+        var auth = headers.Count == 1
+            ? await context.AuthenticateAsync(JwtBearerDefaults.AuthenticationScheme) : null;
+        var subjects = auth?.Principal?.FindAll("sub").ToArray();
+        if (auth?.Succeeded != true || subjects is not { Length: 1 } ||
+            auth.Principal?.FindFirst("iss")?.Value != builder.Configuration["GASTOS_JWT:Issuer"])
+        {
+            context.Response.Headers["WWW-Authenticate"] = "Bearer";
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+        if (!residentialAccounts.TryGetValue(subjects[0].Value, out var account) ||
+            !(context.Request.Path.StartsWithSegments("/api/pessoas") ||
+              context.Request.Path.StartsWithSegments("/api/transacoes")))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+        context.RequestServices.GetRequiredService<ControladorGastosContext>().Residencia = account.Household;
+        isReader = true;
+        isAdmin = account.CanWrite;
+    }
+    else if (individualCredentials.IsConfigured)
     {
         var db = context.RequestServices.GetRequiredService<AuxiliarPjContext>();
         var credential = await individualCredentials.Authenticate(bearer, db, context.RequestAborted);

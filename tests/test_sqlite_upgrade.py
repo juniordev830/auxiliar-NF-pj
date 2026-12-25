@@ -108,6 +108,50 @@ def running_api(log, env):
 
 
 class LegacyUpgradeTest(unittest.TestCase):
+    def test_signed_identity_and_server_side_household(self):
+        import base64
+        def encode(raw):
+            return base64.urlsafe_b64encode(raw).rstrip(b"=")
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            key = directory / "issuer.pem"
+            public = directory / "public.pem"
+            subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt",
+                            "rsa_keygen_bits:2048", "-out", str(key)], check=True, capture_output=True)
+            subprocess.run(["openssl", "pkey", "-in", str(key), "-pubout", "-out", str(public)], check=True)
+            issuer = "https://issuer.example.test"
+            env = {**os.environ, "GASTOS_JWT__Issuer":issuer, "GASTOS_JWT__Audience":"residential",
+                   "GASTOS_JWT__PublicKeyFile":str(public), "GASTOS_ADMIN_TOKEN":ADMIN_TOKEN,
+                   "GASTOS_READ_TOKEN":READ_TOKEN,
+                   "ConnectionStrings__DefaultConnection": f"Data Source={directory / 'res.db'}",
+                   "ConnectionStrings__AuxiliarPj": f"Data Source={directory / 'pj.db'}"}
+            for name, role, home in (("alice","admin","a"), ("bob","admin","b"), ("reader","read","a")):
+                prefix = f"GASTOS_JWT__Accounts__{name}__"
+                env[prefix + "Subject"] = name
+                env[prefix + "Household"] = home
+                env[prefix + "Role"] = role
+            def token(subject, **changes):
+                claims = dict(iss=issuer, sub=subject, aud="residential", exp=int(time.time())+300,
+                              role="admin", household="a")
+                claims.update(changes)
+                message = encode(b'{"alg":"RS256","typ":"JWT"}') + b"." + encode(json.dumps(claims).encode())
+                sig = subprocess.run(["openssl","dgst","-sha256","-sign",str(key)], input=message,
+                                     capture_output=True, check=True).stdout
+                return (message + b"." + encode(sig)).decode()
+            with running_api(directory / "jwt.log", env):
+                url = "/api/pessoas"
+                for invalid in (ADMIN_TOKEN, None, token("alice", exp=1), token("alice",aud="other"),
+                                token("alice",iss="https://other.example.test"), token("alice")+"bad"):
+                    self.assertEqual(api(url, invalid)[0], 401)
+                self.assertEqual(api(url, token("other"))[0], 403)
+                body = {"nome":"Pessoa de teste","idade":33}
+                self.assertEqual(api(url, token("reader"), method="POST", body=body)[0], 403)
+                self.assertEqual(api(url, token("alice"), method="POST", body=body)[0], 201)
+                self.assertEqual(len(json.loads(api(url, token("reader"))[1])), 1)
+                self.assertEqual(json.loads(api(url, token("bob"))[1]), [])
+                self.assertEqual(api("/api/pj/lancamentos", token("alice"))[0], 403)
+
+
     def test_legacy_data_survives_two_app_starts_and_exports(self):
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
