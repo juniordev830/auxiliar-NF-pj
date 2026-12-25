@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
@@ -22,7 +23,13 @@ def safe_read(base, rel):
     path = base.joinpath(*p.parts)
     if any(x.is_symlink() for x in (path, *path.parents) if x != base and base in x.parents) or not path.is_file():
         raise ValueError(f'Arquivo obrigatório inválido: {rel}')
-    return path.read_bytes()
+    flags = os.O_RDONLY | getattr(os, 'O_BINARY', 0)
+    flags |= getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    with os.fdopen(os.open(path, flags), 'rb') as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(f'Arquivo obrigatório não regular ou com links físicos: {rel}')
+        return source.read()
 
 
 def package(root, published, nuget, destination):

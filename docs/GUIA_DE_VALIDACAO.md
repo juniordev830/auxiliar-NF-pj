@@ -7,7 +7,7 @@ O projeto inclui API residencial, módulo PJ e gerador Python. Não emite nota f
 1. Siga o [guia rápido](../GUIA_RAPIDO.md) para instalar .NET 8, restaurar dependências, gerar tokens e iniciar o servidor.
 2. Confirme GET http://127.0.0.1:5000/api/health e abra o painel.
 3. Teste uma receita e uma despesa na mesma competência, inclusive saldo negativo e mês vazio.
-4. Marque pagamento, reabra-o, edite, duplique um lançamento e cancele uma duplicação antes de salvar. Teste vencimentos e paginação. Verifique a exclusão lógica e o histórico via API.
+4. Marque pagamento, reabra-o, edite, duplique um lançamento e cancele uma duplicação antes de salvar. Teste vencimentos e paginação. Simule um salvamento demorado: outro envio não pode ser despachado enquanto o primeiro está pendente, e começar um novo rascunho ou duplicar um lançamento não pode perder o formulário quando a resposta anterior chegar. Verifique a exclusão lógica e o histórico via API.
 5. Exporte CSV e confira os campos Data, Categoria, Valor, Tipo, Descricao, Status, Contraparte, Vencimento e Pagamento.
 6. Verifique acesso anônimo (401), leitura autorizada (200) e tentativa de escrita com leitor (403).
 7. Teste valores inválidos, datas fora do intervalo, categorias vazias e textos com caracteres especiais.

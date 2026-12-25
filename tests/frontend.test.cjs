@@ -35,6 +35,7 @@ test('duplicar não herda versão; editar e registrar pagamento enviam a versão
   const get = id => {if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
   const writes=[];
   let deferredWrite, deferredExport;
+  let deferredWriteRequests = 0;
   const response = value => ({ok:true,status:200,json:async()=>value});
   const fetch = async (url,options={}) => {
     if (url.includes('/exportar.csv') && deferredExport) return deferredExport;
@@ -46,7 +47,7 @@ test('duplicar não herda versão; editar e registrar pagamento enviam a versão
       return {ok:true,status:204};
     }
     if (options.method === 'POST' || options.method === 'PUT') {
-      if (deferredWrite) return deferredWrite;
+      if (deferredWrite) { deferredWriteRequests++; return deferredWrite; }
       const body=JSON.parse(options.body);
       writes.push({url,method:options.method,body});
       if(options.method==='POST') rows.push({...body,id:18,status:'PENDENTE'});
@@ -152,4 +153,37 @@ test('duplicar não herda versão; editar e registrar pagamento enviam a versão
   await newSaving;
   assert.equal(get('save').disabled,false);
   assert.equal(get('notice').textContent,'Falha ao salvar lançamento.');
+
+  // While a save is in flight, a new draft must not be discarded.
+  let finishSave;
+  deferredWrite = new Promise(resolve=>{finishSave=resolve;});
+  const requestsBeforeSave = deferredWriteRequests;
+  get('descricao').value='Draft being saved';
+  get('competencia').value='2026-11-30';
+  const pendingSave=get('form').events.submit({preventDefault(){}});
+  await new Promise(resolve=>setImmediate(resolve));
+  const duplicateSave=get('form').events.submit({preventDefault(){}});
+  await new Promise(resolve=>setImmediate(resolve));
+  // A manual edit to the form is allowed while the first save completes.
+  get('descricao').value='Next synthetic draft';
+  get('form').events.input?.({});
+  assert.equal(deferredWriteRequests-requestsBeforeSave,1,'only one save may be dispatched');
+  finishSave({ok:true,status:201,json:async()=>({})});
+  await Promise.all([pendingSave,duplicateSave]);
+  assert.equal(get('descricao').value,'Next synthetic draft');
+  assert.match(get('notice').textContent,/Rascunho atual preservado/);
+  assert.equal(get('save').disabled,false);
+
+  // Switching to another existing entry while a request is pending is also safe.
+  let finishEdit;
+  deferredWrite = new Promise(resolve=>{finishEdit=resolve;});
+  const pendingEdit=get('form').events.submit({preventDefault(){}});
+  await new Promise(resolve=>setImmediate(resolve));
+  buttons().find(b=>b.textContent==='Duplicar').click();
+  const nextDescription=get('descricao').value;
+  finishEdit({ok:true,status:201,json:async()=>({})});
+  await pendingEdit;
+  assert.equal(get('descricao').value,nextDescription);
+  assert.equal(get('form-title').textContent,'Duplicar lançamento');
+  deferredWrite=undefined;
 });

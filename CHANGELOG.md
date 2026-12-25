@@ -1,5 +1,10 @@
 # Histórico
 
+## Não publicado
+
+- O formulário de lançamentos preserva novos rascunhos durante salvamentos pendentes e ignora envios repetidos.
+- O pacote local recusa arquivos com múltiplos links físicos.
+
 ## 1.1.0 – candidato local
 
 - Escopo residencial por credencial individual ou identidade JWT RS256, com separação do legado `@local` e vínculos definidos no servidor.
