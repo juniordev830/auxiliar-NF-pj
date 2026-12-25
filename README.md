@@ -322,3 +322,14 @@ Antes da atualização faça um backup verificado dos dois bancos. A migração 
 Em uma credencial individual, configure `GASTOS_CREDENCIAIS__operador01__Household` com um identificador estável de 1 a 64 letras ASCII, números, hifens ou sublinhados. As credenciais da mesma residência compartilham as pessoas, transações e totais, respeitando os papéis read e admin. Essas credenciais não acessam o módulo PJ. Um registro enviado pelo cliente não define a residência. Nunca reutilize identificadores de residências.
 
 Credenciais sem Household continuam no espaço local original e mantêm as permissões PJ anteriores. Para exigir credenciais individuais, defina `GASTOS_REQUIRE_INDIVIDUAL_CREDENTIALS=true`. Os arquivos SQLite e backups podem conter várias residências. Mantenha-os sob acesso exclusivo do responsável pelo sistema. O serviço continua local, sem login federado ou exposição pública.
+
+### Identidade JWT para a API residencial
+
+A seção GASTOS_JWT ativa o modo exclusivo para a API residencial. Obtenha um token de acesso RS256 de curta duração pelo fluxo de login do seu provedor. A API não emite credenciais. Esse modo desativa o acesso pelos tokens locais, inclusive às rotas PJ. Use uma instância separada para o módulo PJ.
+
+- Defina `GASTOS_JWT__Issuer` com o emissor HTTPS exato e `GASTOS_JWT__Audience` com a audiência exclusiva desta API.
+- Para cada vínculo, configure `GASTOS_JWT__Accounts__0__Subject`, `GASTOS_JWT__Accounts__0__Household` e `GASTOS_JWT__Accounts__0__Role`. Use um índice diferente por conta. O papel deve ser read ou admin. A residência e o papel vêm do servidor, inclusive quando o token contém campos de nomes semelhantes.
+- A descoberta das chaves do emissor usa HTTPS. Em laboratório isolado, `GASTOS_JWT__PublicKeyFile` aceita o caminho de uma chave pública PEM RSA de pelo menos 2048 bits. Ao trocar a chave fixada, substitua o arquivo e reinicie. Não copie a chave privada para a API.
+- Envie o token em Authorization com o esquema Bearer. Tokens inválidos recebem 401. Contas sem vínculo e operações sem permissão recebem 403. Para revogar o vínculo, retire a conta da configuração e reinicie. Encerre a sessão no provedor.
+
+Mantenha a API no endereço local. Antes de qualquer exposição externa, valide o provedor real, o encerramento de sessão, a rotação de chaves, a rede e o TLS. O teste de integração usa um emissor temporário e dados fictícios.
