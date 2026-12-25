@@ -12,6 +12,40 @@ from backup_sqlite import backup, copy_sqlite, digest, NAMES
 from backup_crypto import generate_key
 
 class VerifyCliTest(unittest.TestCase):
+    def test_failure_diagnostics_do_not_reveal_private_paths(self):
+        script = Path(__file__).resolve().parents[1] / "scripts" / "backup_sqlite.py"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = "SYNTHETIC_PRIVATE_PATH"
+            folder = root / marker
+            folder.mkdir()
+            key = generate_key(folder / "key")
+            before = key.read_bytes()
+            bad_source = folder / "missing.db"
+            pj = folder / "pj.db"
+            destination = folder / "not-created"
+            cases = [
+                (["backup", "--residencial", str(bad_source), "--pj", str(pj),
+                  "--destino", str(destination), "--chave-arquivo", str(key)], "SQLite"),
+                (["backup", "--residencial", str(bad_source), "--pj", str(pj),
+                  "--destino", str(destination), "--chave-arquivo", str(folder / "missing.key")], "chave"),
+                (["backup", "--residencial", str(bad_source), "--pj", str(pj),
+                  "--destino", str(destination), "--chave-arquivo", str(folder)], "chave"),
+                (["gerar-chave", "--destino", str(key)], "destino"),
+            ]
+            for args, expected in cases:
+                with self.subTest(command=args[0], expected=expected):
+                    result = subprocess.run([sys.executable, str(script), *args],
+                                            capture_output=True, text=True, timeout=15)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn(expected.lower(), result.stderr.lower())
+                    self.assertNotIn(marker, result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(key.read_bytes(), before)
+                    self.assertFalse(destination.exists())
+                    self.assertFalse(list(folder.glob(".pj-temporario-*")))
+
     def test_verify_cli_validates_both_formats_without_publish(self):
         script = Path(__file__).resolve().parents[1] / "scripts" / "backup_sqlite.py"
         with tempfile.TemporaryDirectory() as directory:

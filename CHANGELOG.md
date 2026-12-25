@@ -2,6 +2,8 @@
 
 ## Não publicado
 
+- Diagnósticos de falhas do backup não exibem caminhos privados de bancos ou chaves.
+
 - O formulário de lançamentos preserva novos rascunhos durante salvamentos pendentes e ignora envios repetidos.
 - O pacote local recusa arquivos com múltiplos links físicos.
 
