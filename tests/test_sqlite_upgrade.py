@@ -141,12 +141,54 @@ class LegacyUpgradeTest(unittest.TestCase):
             for database, migration in [(residential, "BaselineResidencial"), (pj, "BaselineAuxiliarPj")]:
                 with closing(sqlite3.connect(database)) as connection:
                     history = connection.execute('SELECT MigrationId FROM "__EFMigrationsHistory"').fetchall()
-                expected = 3 if database == pj else 1
+                expected = 3 if database == pj else 2
                 self.assertEqual(len(history), expected)
                 self.assertTrue(any(row[0].endswith(migration) for row in history))
                 if database == pj:
                     self.assertTrue(any(row[0].endswith("AuditoriaPj") for row in history))
                     self.assertTrue(any(row[0].endswith("CredenciaisPj") for row in history))
+
+    def test_isolated_household_reads_writes_totals_and_restart(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            seed_legacy_residential(directory / "res.db")
+            env = {**os.environ,
+                   "ConnectionStrings__DefaultConnection": f"Data Source={directory / 'res.db'}",
+                   "ConnectionStrings__AuxiliarPj": f"Data Source={directory / 'pj.db'}",
+                   "GASTOS_REQUIRE_INDIVIDUAL_CREDENTIALS": "true"}
+            tokens = []
+            for actor, role, home in (("alice","admin","a"), ("bob","admin","b"), ("reader","read","a")):
+                token = actor + "." + "x" * 40
+                tokens.append(token)
+                key = f"GASTOS_CREDENCIAIS__{actor}__"
+                env[key + "TokenHash"] = hashlib.sha256(token.encode()).hexdigest()
+                env[key + "Role"] = role
+                env[key + "Household"] = home
+                env[key + "ExpiresAt"] = "2099-01-01T00:00:00Z"
+            a, b, reader = tokens
+            people, rows = "/api/pessoas", "/api/transacoes"
+            with running_api(directory / "households.log", env):
+                self.assertEqual(json.loads(api(people, a)[1]), [])
+                self.assertEqual(api("/api/pj/lancamentos", a)[0], 403)
+                status, data = api(people, a, method="POST", body={"nome":"Teste","idade":40,"residencia":"b"})
+                self.assertEqual(status, 201, data)
+                person = json.loads(data)["id"]
+                detail = f"{people}/{person}"
+                self.assertEqual(api(detail, reader)[0], 200)
+                self.assertEqual(api(detail, reader, method="DELETE")[0], 403)
+                self.assertEqual(api(detail, b)[0], 404)
+                self.assertEqual(api(detail, b, method="DELETE")[0], 404)
+                expense = {"descricao":"teste","valor":15,"tipo":"DESPESA","pessoaId":person}
+                self.assertEqual(api(rows, b, method="POST", body=expense)[0], 400)
+                status, data = api(rows, a, method="POST", body=expense)
+                self.assertEqual(status, 201, data)
+                tx = str(json.loads(data)["id"])
+                self.assertEqual(api(rows + "/" + tx, b)[0], 404)
+                self.assertEqual(json.loads(api(rows + "/totais/resumo", b)[1])["totalDespesas"], 0)
+                self.assertEqual(json.loads(api(rows + "/totais/resumo", reader)[1])["totalDespesas"], 15)
+            with running_api(directory / "restart.log", env):
+                self.assertEqual(json.loads(api(rows, b)[1]), [])
+                self.assertEqual(len(json.loads(api(rows, a)[1])), 1)
 
     def test_individual_credentials_attribute_and_revoke_writes(self):
         with tempfile.TemporaryDirectory() as scratch:

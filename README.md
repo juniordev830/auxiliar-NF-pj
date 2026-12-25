@@ -314,3 +314,11 @@ O módulo de relatórios foi incorporado de [relatorio-altomatizado-de-contas-](
 Como manter a mesma precisão entre a persistência, os relatórios e o valor apresentado? O [guia de engenharia reversa](docs/ENGENHARIA_REVERSA.md) reúne o mapa dos módulos e uma pergunta técnica baseada no projeto.
 
 Mantido por [João Junior](https://github.com/juniordev830).
+
+### Credenciais restritas a uma residência
+
+Antes da atualização faça um backup verificado dos dois bancos. A migração de Pessoas conserva os registros existentes no escopo local reservado. A transação herda a residência da pessoa vinculada por chave estrangeira. Não há atribuição automática de registros antigos a novas contas.
+
+Em uma credencial individual, configure `GASTOS_CREDENCIAIS__operador01__Household` com um identificador estável de 1 a 64 letras ASCII, números, hifens ou sublinhados. As credenciais da mesma residência compartilham as pessoas, transações e totais, respeitando os papéis read e admin. Essas credenciais não acessam o módulo PJ. Um registro enviado pelo cliente não define a residência. Nunca reutilize identificadores de residências.
+
+Credenciais sem Household continuam no espaço local original e mantêm as permissões PJ anteriores. Para exigir credenciais individuais, defina `GASTOS_REQUIRE_INDIVIDUAL_CREDENTIALS=true`. Os arquivos SQLite e backups podem conter várias residências. Mantenha-os sob acesso exclusivo do responsável pelo sistema. O serviço continua local, sem login federado ou exposição pública.

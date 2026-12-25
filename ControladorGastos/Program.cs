@@ -93,6 +93,16 @@ app.Use(async (context, next) =>
         isAdmin = credential?.CanWrite == true;
         isReader = credential is not null;
         if (credential is not null) context.Items[ApiCredentials.ActorItem] = credential.UserId;
+        if (credential?.Household is string household)
+        {
+            if (!context.Request.Path.StartsWithSegments("/api/pessoas") &&
+                !context.Request.Path.StartsWithSegments("/api/transacoes"))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+            context.RequestServices.GetRequiredService<ControladorGastosContext>().Residencia = household;
+        }
     }
     else
     {
@@ -160,7 +170,7 @@ app.MapPost("/api/pessoas", async Task<IResult> (PessoaInput input, ControladorG
     if (input.Idade is null or < 0 or > 120)
         return Results.BadRequest(new { error = "A idade deve estar entre 0 e 120." });
 
-    var pessoa = new Pessoa { Nome = nome, Idade = input.Idade.Value };
+    var pessoa = new Pessoa { Residencia = db.Residencia, Nome = nome, Idade = input.Idade.Value };
     db.Pessoas.Add(pessoa);
     await db.SaveChangesAsync();
     return Results.Created($"/api/pessoas/{pessoa.Id}",
@@ -169,7 +179,7 @@ app.MapPost("/api/pessoas", async Task<IResult> (PessoaInput input, ControladorG
 
 app.MapDelete("/api/pessoas/{id:int}", async Task<IResult> (int id, ControladorGastosContext db) =>
 {
-    var pessoa = await db.Pessoas.FindAsync(id);
+    var pessoa = await db.Pessoas.SingleOrDefaultAsync(p => p.Id == id);
     if (pessoa is null) return Results.NotFound(new { error = "Pessoa não encontrada." });
     db.Pessoas.Remove(pessoa);
     await db.SaveChangesAsync();
@@ -242,7 +252,7 @@ app.MapPost("/api/transacoes", async Task<IResult> (TransacaoInput input, Contro
     if (tipo is not ("RECEITA" or "DESPESA"))
         return Results.BadRequest(new { error = "O tipo deve ser RECEITA ou DESPESA." });
 
-    var pessoa = await db.Pessoas.FindAsync(input.PessoaId);
+    var pessoa = await db.Pessoas.SingleOrDefaultAsync(p => p.Id == input.PessoaId);
     if (pessoa is null) return Results.BadRequest(new { error = "Pessoa não encontrada." });
     if (pessoa.Idade < 18 && tipo == "RECEITA")
         return Results.BadRequest(new { error = "Menores de idade não podem registrar receitas." });
