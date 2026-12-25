@@ -54,6 +54,7 @@ internal sealed record ResidentialIdentity(string Household, bool CanWrite)
                 RequireSignedTokens = true, RequireExpirationTime = true,
                 ValidateIssuer = true, ValidIssuer = issuer,
                 ValidateAudience = true, ValidAudience = audience,
+                IgnoreTrailingSlashWhenValidatingAudience = false,
                 ValidateLifetime = true, ClockSkew = TimeSpan.FromSeconds(15),
                 ValidateIssuerSigningKey = true, IssuerSigningKey = key,
                 ValidAlgorithms = new[] { SecurityAlgorithms.RsaSha256 }

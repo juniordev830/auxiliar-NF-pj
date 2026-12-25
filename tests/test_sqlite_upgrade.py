@@ -1,11 +1,13 @@
 """Exercise the ASP.NET API over fixtures from the pre-migration SQLite schema."""
 from contextlib import closing, contextmanager
+import argparse
 import csv
 import hashlib
 import json
 import os
 from pathlib import Path
 import sqlite3
+import sys
 import subprocess
 import tempfile
 import time
@@ -16,10 +18,18 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1] / "ControladorGastos"
 APP = ROOT / "bin" / "Release" / "net8.0" / "ControladorGastos.dll"
+APP_CWD = ROOT
 BASE_URL = "http://127.0.0.1:5000"
 READ_TOKEN = "ci-read-token-for-tests-only-0123456789abcdef"
 ADMIN_TOKEN = "ci-admin-token-for-tests-only-0123456789abcdef"
 API_STARTUP_SECONDS = 30
+
+
+def fixture_environment():
+    # Never inherit credentials or database paths from the developer machine.
+    return {key: value for key, value in os.environ.items()
+            if not key.upper().startswith(("GASTOS_", "CONNECTIONSTRINGS__", "KESTREL__",
+                                          "ASPNETCORE_KESTREL__", "DOTNET_KESTREL__"))}
 
 
 def seed_legacy_residential(residential):
@@ -78,9 +88,12 @@ def request(path):
 
 
 @contextmanager
-def running_api(log, env):
+def running_api(log, env, content_root=None):
+    command = ["dotnet", str(APP)]
+    if content_root is not None:
+        command += ["--contentRoot", str(content_root)]
     with log.open("w+b") as output:
-        process = subprocess.Popen(["dotnet", str(APP)], cwd=ROOT, env=env, stdout=output, stderr=output)
+        process = subprocess.Popen(command, cwd=APP_CWD, env=env, stdout=output, stderr=output)
         try:
             deadline = time.monotonic() + API_STARTUP_SECONDS
             while time.monotonic() < deadline:
@@ -114,14 +127,16 @@ class LegacyUpgradeTest(unittest.TestCase):
             return base64.urlsafe_b64encode(raw).rstrip(b"=")
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
+            seed_legacy_residential(directory / "res.db")
             key = directory / "issuer.pem"
             public = directory / "public.pem"
             subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt",
                             "rsa_keygen_bits:2048", "-out", str(key)], check=True, capture_output=True)
             subprocess.run(["openssl", "pkey", "-in", str(key), "-pubout", "-out", str(public)], check=True)
             issuer = "https://issuer.example.test"
-            env = {**os.environ, "GASTOS_JWT__Issuer":issuer, "GASTOS_JWT__Audience":"residential",
-                   "GASTOS_JWT__PublicKeyFile":str(public), "GASTOS_ADMIN_TOKEN":ADMIN_TOKEN,
+            env = {**fixture_environment(), "GASTOS_JWT__Issuer":issuer, "GASTOS_JWT__Audience":"residential",
+                   "GASTOS_JWT__PublicKeyFile":str(public), "GASTOS_REQUIRE_INDIVIDUAL_CREDENTIALS":"true",
+                   "GASTOS_ADMIN_TOKEN":ADMIN_TOKEN,
                    "GASTOS_READ_TOKEN":READ_TOKEN,
                    "ConnectionStrings__DefaultConnection": f"Data Source={directory / 'res.db'}",
                    "ConnectionStrings__AuxiliarPj": f"Data Source={directory / 'pj.db'}"}
@@ -140,16 +155,63 @@ class LegacyUpgradeTest(unittest.TestCase):
                 return (message + b"." + encode(sig)).decode()
             with running_api(directory / "jwt.log", env):
                 url = "/api/pessoas"
-                for invalid in (ADMIN_TOKEN, None, token("alice", exp=1), token("alice",aud="other"),
-                                token("alice",iss="https://other.example.test"), token("alice")+"bad"):
-                    self.assertEqual(api(url, invalid)[0], 401)
+                invalid_tokens = (
+                    ("shared admin", ADMIN_TOKEN), ("shared reader", READ_TOKEN), ("missing", None),
+                    ("expired", token("alice", exp=1)), ("other audience", token("alice", aud="other")),
+                    ("case mismatch", token("alice", aud="Residential")),
+                    ("audience slash", token("alice", aud="residential/")),
+                    ("array without exact audience", token("alice", aud=["other", "residential/"])),
+                    ("not yet valid", token("alice", nbf=int(time.time())+300, exp=int(time.time())+900)),
+                    ("other issuer", token("alice", iss="https://other.example.test")),
+                    ("issuer slash", token("alice", iss=issuer + "/")),
+                    ("multiple subjects", token("alice", sub=["alice", "bob"])),
+                    ("invalid signature", token("alice")+"bad"),
+                )
+                for name, invalid in invalid_tokens:
+                    with self.subTest(invalid=name):
+                        self.assertEqual(api(url, invalid)[0], 401)
                 self.assertEqual(api(url, token("other"))[0], 403)
                 body = {"nome":"Pessoa de teste","idade":33}
                 self.assertEqual(api(url, token("reader"), method="POST", body=body)[0], 403)
-                self.assertEqual(api(url, token("alice"), method="POST", body=body)[0], 201)
+                # Legacy owner is reserved, even in an exclusive JWT instance.
+                self.assertEqual(json.loads(api(url, token("alice"))[1]), [])
+                self.assertEqual(api(url + "/1", token("alice"))[0], 404)
+                status, data = api(url, token("alice", aud=["other", "residential"]),
+                                   method="POST", body={**body, "residencia":"b"})
+                self.assertEqual(status, 201)
+                person = json.loads(data)["id"]
+                self.assertNotIn("residencia", json.loads(data))
                 self.assertEqual(len(json.loads(api(url, token("reader"))[1])), 1)
                 self.assertEqual(json.loads(api(url, token("bob"))[1]), [])
+                detail = f"{url}/{person}"
+                self.assertEqual(api(detail, token("reader"))[0], 200)
+                self.assertEqual(api(detail, token("reader"), method="DELETE")[0], 403)
+                self.assertEqual(api(detail, token("bob"))[0], 404)
+                self.assertEqual(api(detail, token("bob"), method="DELETE")[0], 404)
                 self.assertEqual(api("/api/pj/lancamentos", token("alice"))[0], 403)
+                rows = "/api/transacoes"
+                expense = {"descricao":"Teste JWT","valor":12.34,"tipo":"DESPESA","pessoaId":person}
+                self.assertEqual(api(rows, token("bob"), method="POST", body=expense)[0], 400)
+                status, data = api(rows, token("alice"), method="POST", body=expense)
+                self.assertEqual(status, 201)
+                transaction = json.loads(data)
+                tx = transaction["id"]
+                self.assertEqual(api(f"{rows}/{tx}", token("bob"))[0], 404)
+                self.assertEqual(json.loads(api(rows + "?pessoaId=" + str(person), token("bob"))[1]), [])
+                self.assertEqual(json.loads(api(rows + "/totais/resumo", token("reader"))[1])["totalDespesas"], 12.34)
+                self.assertEqual(json.loads(api(rows + "/totais/resumo", token("bob"))[1])["totalDespesas"], 0)
+                created = transaction["dataCriacao"]
+                month = rows + f"/totais/mensal?ano={created[:4]}&mes={created[5:7]}"
+                self.assertEqual(json.loads(api(month, token("reader"))[1])["totalDespesas"], 12.34)
+                self.assertEqual(json.loads(api(month, token("bob"))[1])["totalDespesas"], 0)
+            with running_api(directory / "jwt-restart.log", env):
+                self.assertEqual(len(json.loads(api(rows, token("alice"))[1])), 1)
+                self.assertEqual(json.loads(api(rows, token("bob"))[1]), [])
+                self.assertEqual(api(detail, token("alice"), method="DELETE")[0], 204)
+                self.assertEqual(api(f"{rows}/{tx}", token("alice"))[0], 404)
+            with closing(sqlite3.connect(directory / "res.db")) as connection:
+                self.assertEqual(connection.execute("SELECT Id, Residencia FROM Pessoas").fetchall(), [(1, "@local")])
+                self.assertEqual(connection.execute("SELECT Id, PessoaId FROM Transacoes").fetchall(), [(1, 1)])
 
 
     def test_legacy_data_survives_two_app_starts_and_exports(self):
@@ -158,7 +220,7 @@ class LegacyUpgradeTest(unittest.TestCase):
             residential, pj = directory / "residential.db", directory / "pj.db"
             seed_legacy(residential, pj)
             env = {
-                **os.environ,
+                **fixture_environment(),
                 "ConnectionStrings__DefaultConnection": f"Data Source={residential}",
                 "ConnectionStrings__AuxiliarPj": f"Data Source={pj}",
                 "GASTOS_READ_TOKEN": READ_TOKEN,
@@ -196,23 +258,29 @@ class LegacyUpgradeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
             seed_legacy_residential(directory / "res.db")
-            env = {**os.environ,
+            env = {**fixture_environment(),
                    "ConnectionStrings__DefaultConnection": f"Data Source={directory / 'res.db'}",
                    "ConnectionStrings__AuxiliarPj": f"Data Source={directory / 'pj.db'}",
                    "GASTOS_REQUIRE_INDIVIDUAL_CREDENTIALS": "true"}
             tokens = []
-            for actor, role, home in (("alice","admin","a"), ("bob","admin","b"), ("reader","read","a")):
+            for actor, role, home in (("alice","admin","a"), ("bob","admin","b"), ("reader","read","a"),
+                                      ("legacy","admin",None)):
                 token = actor + "." + "x" * 40
                 tokens.append(token)
                 key = f"GASTOS_CREDENCIAIS__{actor}__"
                 env[key + "TokenHash"] = hashlib.sha256(token.encode()).hexdigest()
                 env[key + "Role"] = role
-                env[key + "Household"] = home
+                if home is not None:
+                    env[key + "Household"] = home
                 env[key + "ExpiresAt"] = "2099-01-01T00:00:00Z"
-            a, b, reader = tokens
+            a, b, reader, legacy = tokens
             people, rows = "/api/pessoas", "/api/transacoes"
             with running_api(directory / "households.log", env):
                 self.assertEqual(json.loads(api(people, a)[1]), [])
+                self.assertEqual(api(people, ADMIN_TOKEN)[0], 401)
+                self.assertEqual([item["id"] for item in json.loads(api(people, legacy)[1])], [1])
+                self.assertEqual(api(people + "/1", a)[0], 404)
+                self.assertEqual(api("/api/pj/lancamentos", legacy)[0], 200)
                 self.assertEqual(api("/api/pj/lancamentos", a)[0], 403)
                 status, data = api(people, a, method="POST", body={"nome":"Teste","idade":40,"residencia":"b"})
                 self.assertEqual(status, 201, data)
@@ -221,6 +289,7 @@ class LegacyUpgradeTest(unittest.TestCase):
                 self.assertEqual(api(detail, reader)[0], 200)
                 self.assertEqual(api(detail, reader, method="DELETE")[0], 403)
                 self.assertEqual(api(detail, b)[0], 404)
+                self.assertEqual(api(detail, legacy)[0], 404)
                 self.assertEqual(api(detail, b, method="DELETE")[0], 404)
                 expense = {"descricao":"teste","valor":15,"tipo":"DESPESA","pessoaId":person}
                 self.assertEqual(api(rows, b, method="POST", body=expense)[0], 400)
@@ -238,7 +307,7 @@ class LegacyUpgradeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
             env = {
-                **os.environ,
+                **fixture_environment(),
                 "ConnectionStrings__DefaultConnection": f"Data Source={directory / 'res.db'}",
                 "ConnectionStrings__AuxiliarPj": f"Data Source={directory / 'pj.db'}",
                 "GASTOS_READ_TOKEN": READ_TOKEN,
@@ -284,7 +353,7 @@ class LegacyUpgradeTest(unittest.TestCase):
             directory = Path(scratch)
             token = "operador-backup." + "x" * 40
             env = {
-                **os.environ,
+                **fixture_environment(),
                 "ConnectionStrings__DefaultConnection": f"Data Source={directory / 'res.db'}",
                 "ConnectionStrings__AuxiliarPj": f"Data Source={directory / 'current.db'}",
                 "GASTOS_CREDENTIAL_REVOCATIONS_DB": str(directory / "revocations.db"),
@@ -310,7 +379,7 @@ class LegacyUpgradeTest(unittest.TestCase):
             residential, pj = directory / "res.db", directory / "pj.db"
             token = "operador-separacao." + "x" * 40
             env = {
-                **os.environ,
+                **fixture_environment(),
                 "ConnectionStrings__DefaultConnection": f"Data Source={residential}",
                 "ConnectionStrings__AuxiliarPj": f"Data Source={pj}",
                 "GASTOS_CREDENCIAIS__operador-separacao__TokenHash": hashlib.sha256(token.encode()).hexdigest(),
@@ -321,7 +390,7 @@ class LegacyUpgradeTest(unittest.TestCase):
                 with self.subTest(database=path.name):
                     # Also verifies paths compared after canonicalizing dot-segments.
                     process = subprocess.run(
-                        ["dotnet", str(APP)], cwd=ROOT,
+                        ["dotnet", str(APP)], cwd=APP_CWD,
                         env={**env, "GASTOS_CREDENTIAL_REVOCATIONS_DB":
                              str(directory / "unused" / ".." / path.name)},
                         capture_output=True, text=True, timeout=10,
@@ -331,14 +400,61 @@ class LegacyUpgradeTest(unittest.TestCase):
                     self.assertFalse(residential.exists())
                     self.assertFalse(pj.exists())
 
+    def test_endpoint_configuration_reload_cannot_change_listener(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            settings = directory / "appsettings.json"
+            settings.write_text("{}", encoding="utf-8")
+            env = {
+                **fixture_environment(),
+                "GASTOS_READ_TOKEN": READ_TOKEN,
+                "GASTOS_ADMIN_TOKEN": ADMIN_TOKEN,
+                "ConnectionStrings__DefaultConnection": f"Data Source={directory / 'res.db'}",
+                "ConnectionStrings__AuxiliarPj": f"Data Source={directory / 'pj.db'}",
+            }
+            log = directory / "reload.log"
+            with running_api(log, env, content_root=directory):
+                # Simulate a config reload on loopback only, without touching
+                # the source or package and without a public network listener.
+                settings.write_text(json.dumps({"Kestrel": {"Endpoints": {
+                    "Override": {"Url": "http://127.0.0.1:0"}
+                }}}), encoding="utf-8")
+                deadline = time.monotonic() + 4
+                while time.monotonic() < deadline:
+                    self.assertNotIn("Binding to endpoints defined", log.read_text())
+                    self.assertEqual(api("/api/health", None)[0], 200)
+                    time.sleep(0.25)
+                self.assertEqual(api("/api/pessoas", READ_TOKEN)[0], 200)
+                self.assertEqual(api("/api/pessoas", None)[0], 401)
+
+    def test_startup_rejects_configured_kestrel_endpoint_override(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            residential, pj = directory / "res.db", directory / "pj.db"
+            env = {
+                **fixture_environment(),
+                "GASTOS_READ_TOKEN": READ_TOKEN,
+                "GASTOS_ADMIN_TOKEN": ADMIN_TOKEN,
+                "ConnectionStrings__DefaultConnection": f"Data Source={residential}",
+                "ConnectionStrings__AuxiliarPj": f"Data Source={pj}",
+                # Use only the loopback and an ephemeral port in this regression.
+                "Kestrel__Endpoints__Override__Url": "http://127.0.0.1:0",
+            }
+            result = subprocess.run(["dotnet", str(APP)], cwd=APP_CWD, env=env,
+                                    capture_output=True, text=True, timeout=8)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Kestrel:Endpoints", result.stderr)
+            self.assertFalse(residential.exists())
+            self.assertFalse(pj.exists())
+
     def test_required_individual_mode_never_falls_back_to_shared_tokens(self):
         env = {
-            **os.environ,
+            **fixture_environment(),
             "GASTOS_READ_TOKEN": READ_TOKEN,
             "GASTOS_ADMIN_TOKEN": ADMIN_TOKEN,
             "GASTOS_REQUIRE_INDIVIDUAL_CREDENTIALS": "true",
         }
-        result = subprocess.run(["dotnet", str(APP)], cwd=ROOT, env=env,
+        result = subprocess.run(["dotnet", str(APP)], cwd=APP_CWD, env=env,
                                 capture_output=True, text=True, timeout=10)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Configure pelo menos uma credencial individual", result.stderr)
@@ -348,7 +464,7 @@ class LegacyUpgradeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
             env = {
-                **os.environ,
+                **fixture_environment(),
                 "ConnectionStrings__DefaultConnection": f"Data Source={directory / 'res.db'}",
                 "ConnectionStrings__AuxiliarPj": f"Data Source={directory / 'pj.db'}",
                 "GASTOS_CREDENTIAL_REVOCATIONS_DB": str(directory / "revocations.db"),
@@ -393,7 +509,7 @@ class LegacyUpgradeTest(unittest.TestCase):
             residential = directory / "res.db"
             seed_legacy_residential(residential)
             env = {
-                **os.environ,
+                **fixture_environment(),
                 "ConnectionStrings__DefaultConnection": f"Data Source={residential}",
                 "ConnectionStrings__AuxiliarPj": f"Data Source={directory / 'pj.db'}",
                 "GASTOS_CREDENTIAL_REVOCATIONS_DB": str(directory / "revocations.db"),
@@ -417,4 +533,11 @@ class LegacyUpgradeTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    # Reuse this exact test suite against the extracted .NET package.
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--app", type=Path)
+    arguments, rest = parser.parse_known_args()
+    if arguments.app is not None:
+        APP = arguments.app.resolve(strict=True)
+        APP_CWD = APP.parent
+    unittest.main(argv=[sys.argv[0], *rest])

@@ -1,5 +1,14 @@
 # Histórico
 
+## 1.1.0 – candidato local
+
+- Escopo residencial por credencial individual ou identidade JWT RS256, com separação do legado `@local` e vínculos definidos no servidor.
+- Audiência JWT exata (incluindo barra final); tokens compartilhados não são aceitos quando o modo JWT está habilitado.
+- Inicialização recusa endpoints Kestrel configurados e não recarrega seus endereços de escuta dinamicamente.
+- Regressões de isolamento, totais, recuperação após reinício e exclusão em cascata também verificadas no candidato extraído.
+
+Sem publicação comercial, serviço fiscal, login próprio ou exposição externa.
+
 ## 1.0.1 – candidato local
 
 - Empacotamento de publicação .NET com arquivos permitidos, hashes e inventário de dependências.

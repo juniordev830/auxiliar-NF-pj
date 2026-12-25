@@ -1,4 +1,4 @@
-# Auxiliar NF PJ — candidato local 1.0.1
+# Auxiliar NF PJ — candidato local 1.1.0
 
 Pacote demonstrativo para execução local, sem emissão fiscal nem exposição pública.
 Requer .NET 8 ASP.NET Core Runtime atualizado (SDK apenas para construir),
@@ -45,7 +45,15 @@ dotnet ControladorGastos.dll
 
 Em terminal privado, consulte o token de administração antes de abrir
 http://127.0.0.1:5000 e informá-lo na interface; nunca compartilhe os tokens.
-Credenciais são obrigatórias e distintas. Não configure encaminhamento de porta.
+Credenciais são obrigatórias e distintas. Não configure encaminhamento de
+porta nem `Kestrel:Endpoints` (inclusive a variável `Kestrel__Endpoints__...`);
+a API recusa esse override antes de criar os bancos e não recarrega
+dinamicamente os endereços de escuta.
+Para uso residencial opcional via JWT, siga o README do código-fonte:
+o emissor e a audiência são exatos, os vínculos são configurados no servidor
+e o módulo PJ permanece indisponível nessa instância. Execute apenas um
+modo por vez no mesmo computador, pois a porta local é fixa. O CI repete o teste
+JWT com chave RSA temporária no pacote extraído, sem provedor externo.
 No Linux, a aplicação restringe a `umask` do próprio processo (acrescenta `077`
 à máscara herdada) antes de abrir o SQLite. Arquivos novos normalmente ficam
 acessíveis apenas ao usuário do processo (bancos `0600`); isso é conferido no CI

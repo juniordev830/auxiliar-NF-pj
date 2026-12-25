@@ -83,13 +83,13 @@ Sistema local de gestão financeira para profissionais PJ, freelancers e pequena
 
 Na lista do painel PJ, use **Duplicar** para reaproveitar a descrição, o tipo, a categoria, o cliente ou fornecedor e o valor de um lançamento. A cópia abre com a competência de hoje e com vencimento e pagamento em branco. Revise os campos e clique em **Salvar lançamento** para criar o novo registro. A exclusão lógica e a consulta do histórico estão disponíveis pela API. O histórico registra alterações após a migração. O módulo residencial não possui interface web própria.
 
-## Candidato de distribuição local (1.0.1)
+## Candidato de distribuição local (1.1.0)
 
 O [guia de instalação local](docs/INSTALACAO_LOCAL.md) descreve como criar e conferir
 um ZIP determinístico a partir de duas publicações .NET 8, extrair e executar
 sem misturar código com bancos de dados. O pacote contém somente os arquivos
 previstos pelo manifesto de execução e assets web, além dos avisos e inventário
-de dependências. O CI valida instalação isolada, autenticação e persistência.
+de dependências. O CI valida instalação isolada, autenticação (incluindo JWT residencial com emissor de teste) e persistência.
 Não é uma distribuição comercial aprovada: dados financeiros ativos não são
 criptografados, e os direitos de redistribuição dos componentes precisam de revisão.
 Consulte [histórico](CHANGELOG.md) e instruções de backup/retorno antes de atualizar.
@@ -114,9 +114,12 @@ flowchart TD
   end
   subgraph P["Servidor local .NET 8"]
     A("Autenticação e rotas<br/>Program.cs")
+    L("Tokens locais / individuais<br/>PJ/ApiCredentials.cs")
+    J("JWT residencial opcional<br/>Data/ResidentialIdentity.cs")
     PJ("Gestão PJ e histórico<br/>PJ/AuxiliarPjEndpoints.cs")
     C("Fluxo de caixa e contas<br/>PJ/*Endpoints.cs")
     R("API residencial<br/>Program.cs")
+    H("Filtro de residência<br/>Data/ControladorGastosContext.cs")
   end
   subgraph D["Persistência e resultados"]
     PD[("SQLite PJ")]
@@ -128,12 +131,16 @@ flowchart TD
   end
   W -->|"consulta e registra"| A
   S -->|"consulta"| A
-  A -->|"autoriza"| PJ
-  A -->|"autoriza"| C
-  A -->|"autoriza"| R
+  A -->|"modo local"| L
+  A -->|"modo JWT exclusivo"| J
+  L -->|"somente sem residência"| PJ
+  L -->|"somente sem residência"| C
+  L -->|"residência da credencial ou local"| R
+  J -->|"vínculo do servidor"| R
   PJ -->|"lê e grava"| PD
   C -->|"agrega"| PD
-  R -->|"lê e grava"| RD
+  R -->|"escopo da requisição"| H
+  H -->|"lê e grava"| RD
   PJ -->|"exporta"| CSV
   CSV -->|"processa localmente"| PY
   PD -->|"cópia com API parada"| B
@@ -141,7 +148,7 @@ flowchart TD
   B -->|"valida diretório e autentica"| V
   classDef c fill:#f1f3ff,stroke:#8b80ad,color:#222440
   classDef d fill:#e5f1e7,stroke:#72977b,color:#203925
-  class W,S,A,PJ,C,R c
+  class W,S,A,L,J,PJ,C,R,H c
   class PD,RD,CSV,PY,B,V d
   style U fill:#e4e8fb,stroke:#9b8cba,color:#232642
   style P fill:#e4e8fb,stroke:#9b8cba,color:#232642
@@ -149,7 +156,7 @@ flowchart TD
   linkStyle default stroke:#51466e,stroke-width:2px
 ```
 
-Implementação: [servidor e autenticação](ControladorGastos/Program.cs), [endpoints PJ](ControladorGastos/PJ/AuxiliarPjEndpoints.cs), [fluxo de caixa](ControladorGastos/PJ/FluxoCaixaEndpoints.cs), [contas a vencer](ControladorGastos/PJ/ContasAVencerEndpoints.cs), [painel](ControladorGastos/wwwroot), [relatórios](relatorios) e [cliente Swift](swift-client).
+Implementação: [servidor e autenticação](ControladorGastos/Program.cs), [identidade JWT](ControladorGastos/Data/ResidentialIdentity.cs), [filtros residenciais](ControladorGastos/Data/ControladorGastosContext.cs), [endpoints PJ](ControladorGastos/PJ/AuxiliarPjEndpoints.cs), [fluxo de caixa](ControladorGastos/PJ/FluxoCaixaEndpoints.cs), [contas a vencer](ControladorGastos/PJ/ContasAVencerEndpoints.cs), [painel](ControladorGastos/wwwroot), [relatórios](relatorios) e [cliente Swift](swift-client).
 
 ### Histórico Git
 
@@ -321,15 +328,15 @@ Antes da atualização faça um backup verificado dos dois bancos. A migração 
 
 Em uma credencial individual, configure `GASTOS_CREDENCIAIS__operador01__Household` com um identificador estável de 1 a 64 letras ASCII, números, hifens ou sublinhados. As credenciais da mesma residência compartilham as pessoas, transações e totais, respeitando os papéis read e admin. Essas credenciais não acessam o módulo PJ. Um registro enviado pelo cliente não define a residência. Nunca reutilize identificadores de residências.
 
-Credenciais sem Household continuam no espaço local original e mantêm as permissões PJ anteriores. Para exigir credenciais individuais, defina `GASTOS_REQUIRE_INDIVIDUAL_CREDENTIALS=true`. Os arquivos SQLite e backups podem conter várias residências. Mantenha-os sob acesso exclusivo do responsável pelo sistema. O serviço continua local, sem login federado ou exposição pública.
+Credenciais sem Household continuam no espaço local original e mantêm as permissões PJ anteriores. Para impedir o retorno aos tokens compartilhados sem credenciais individuais ou JWT configurado, defina `GASTOS_REQUIRE_INDIVIDUAL_CREDENTIALS=true`. Os arquivos SQLite e backups podem conter várias residências. Mantenha-os sob acesso exclusivo do responsável pelo sistema. O serviço continua local; não oferece tela de login federado nem exposição pública.
 
 ### Identidade JWT para a API residencial
 
-A seção GASTOS_JWT ativa o modo exclusivo para a API residencial. Obtenha um token de acesso RS256 de curta duração pelo fluxo de login do seu provedor. A API não emite credenciais. Esse modo desativa o acesso pelos tokens locais, inclusive às rotas PJ. Use uma instância separada para o módulo PJ.
+A seção GASTOS_JWT ativa o modo exclusivo para a API residencial. Obtenha um token de acesso RS256 de curta duração pelo fluxo de login do seu provedor. A API não emite credenciais. Esse modo desativa o acesso pelos tokens locais, inclusive às rotas PJ. Use uma instância separada para o módulo PJ (no mesmo computador, execute apenas uma por vez, pois a porta é fixa).
 
-- Defina `GASTOS_JWT__Issuer` com o emissor HTTPS exato e `GASTOS_JWT__Audience` com a audiência exclusiva desta API.
+- Defina `GASTOS_JWT__Issuer` com o emissor HTTPS exato e `GASTOS_JWT__Audience` com a audiência exclusiva desta API. A comparação é exata, inclusive maiúsculas e barra final; uma lista `aud` deve conter uma entrada exatamente igual à configuração.
 - Para cada vínculo, configure `GASTOS_JWT__Accounts__0__Subject`, `GASTOS_JWT__Accounts__0__Household` e `GASTOS_JWT__Accounts__0__Role`. Use um índice diferente por conta. O papel deve ser read ou admin. A residência e o papel vêm do servidor, inclusive quando o token contém campos de nomes semelhantes.
 - A descoberta das chaves do emissor usa HTTPS. Em laboratório isolado, `GASTOS_JWT__PublicKeyFile` aceita o caminho de uma chave pública PEM RSA de pelo menos 2048 bits. Ao trocar a chave fixada, substitua o arquivo e reinicie. Não copie a chave privada para a API.
 - Envie o token em Authorization com o esquema Bearer. Tokens inválidos recebem 401. Contas sem vínculo e operações sem permissão recebem 403. Para revogar o vínculo, retire a conta da configuração e reinicie. Encerre a sessão no provedor.
 
-Mantenha a API no endereço local. Antes de qualquer exposição externa, valide o provedor real, o encerramento de sessão, a rotação de chaves, a rede e o TLS. O teste de integração usa um emissor temporário e dados fictícios.
+Mantenha a API no endereço local. A inicialização recusa a configuração `Kestrel:Endpoints` (inclusive por variáveis `Kestrel__Endpoints__...`) antes de abrir bancos, pois ela poderia substituir o endereço fixo. O servidor também desativa a atualização dinâmica dos endpoints de escuta. Antes de qualquer exposição externa, valide o provedor real, o encerramento de sessão, a rotação de chaves, a rede e o TLS. O teste de integração usa um emissor temporário e dados fictícios.

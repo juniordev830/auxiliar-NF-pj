@@ -11,15 +11,18 @@ Gestão financeira PJ e controle residencial legado. A solução separa o módul
 ```mermaid
 flowchart TD
     Solution["Solução .NET"] --> PJ["Módulo PJ"]
-    Solution --> Home["Controle residencial legado"]
+    Solution --> Home["Controle residencial por residência"]
+    Identity["Credenciais individuais ou JWT"] -->|"escopo no servidor"| Home
     PJ --> PData["Contexto EF Core PJ"]
-    Home --> HData["Contexto EF Core residencial"]
+    Home -->|"filtra pessoas e transações"| HData["Contexto EF Core residencial"]
 ```
 
 ## Mapa do código
 
 | Caminho | Papel de leitura | Símbolos selecionados |
 | --- | --- | --- |
+| [ControladorGastos/Data/ResidentialIdentity.cs](../ControladorGastos/Data/ResidentialIdentity.cs) | Valida token RS256 e mapeia a residência do sujeito configurado | `ResidentialIdentity`, `Configure` |
+| [ControladorGastos/Data/Migrations/20261224220000_EscopoResidencial.cs](../ControladorGastos/Data/Migrations/20261224220000_EscopoResidencial.cs) | Conserva registros legados em `@local` e cria índice por residência | `EscopoResidencial`, `Up` |
 | [ControladorGastos/Data/ControladorGastosContext.cs](../ControladorGastos/Data/ControladorGastosContext.cs) | Implementação | `ControladorGastos.Data`, `ControladorGastosContext`, `OnModelCreating` |
 | [ControladorGastos/Data/Migrations/20261119050108_BaselineResidencial.Designer.cs](../ControladorGastos/Data/Migrations/20261119050108_BaselineResidencial.Designer.cs) | Implementação | `ControladorGastos.Data.Migrations`, `BaselineResidencial`, `BuildTargetModel` |
 | [ControladorGastos/Data/Migrations/20261119050108_BaselineResidencial.cs](../ControladorGastos/Data/Migrations/20261119050108_BaselineResidencial.cs) | Implementação | `ControladorGastos.Data.Migrations`, `BaselineResidencial`, `Up`, `Down` |

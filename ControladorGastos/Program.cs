@@ -9,6 +9,14 @@ using System.Text;
 
 LocalFilePrivacy.RestrictNewFiles();
 var builder = WebApplication.CreateBuilder(args);
+// Configured Kestrel endpoints take precedence over app.Urls. Fail closed
+// before opening any database instead of silently changing the fixed local bind.
+if (builder.Configuration.GetSection("Kestrel:Endpoints").GetChildren().Any())
+    throw new InvalidOperationException("Não configure Kestrel:Endpoints; a API usa somente 127.0.0.1:5000.");
+// The listener is deliberately fixed; no configuration hot-reload may
+// introduce additional endpoints after the startup validation.
+builder.WebHost.ConfigureKestrel((context, options) =>
+    options.Configure(context.Configuration.GetSection("Kestrel"), reloadOnChange: false));
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? "Data Source=controlador-gastos.db";
 var pjConnectionString = builder.Configuration.GetConnectionString("AuxiliarPj")
