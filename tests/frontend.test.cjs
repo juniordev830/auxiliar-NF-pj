@@ -34,8 +34,10 @@ test('duplicar não herda versão; editar e registrar pagamento enviam a versão
   }
   const get = id => {if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
   const writes=[];
+  let deferredWrite, deferredExport;
   const response = value => ({ok:true,status:200,json:async()=>value});
   const fetch = async (url,options={}) => {
+    if (url.includes('/exportar.csv') && deferredExport) return deferredExport;
     if (options.method === 'DELETE') {
       const id = Number(url.match(/\/lancamentos\/(\d+)/)?.[1]);
       writes.push({url,method:'DELETE',body:null});
@@ -44,6 +46,7 @@ test('duplicar não herda versão; editar e registrar pagamento enviam a versão
       return {ok:true,status:204};
     }
     if (options.method === 'POST' || options.method === 'PUT') {
+      if (deferredWrite) return deferredWrite;
       const body=JSON.parse(options.body);
       writes.push({url,method:options.method,body});
       if(options.method==='POST') rows.push({...body,id:18,status:'PENDENTE'});
@@ -94,4 +97,59 @@ test('duplicar não herda versão; editar e registrar pagamento enviam a versão
   await buttons().find(b=>b.textContent==='Excluir').click();
   assert.equal(writes[3].method,'DELETE');
   assert.equal(writes[3].url,'/api/pj/lancamentos/17?versao=7');
+
+  // Headers from session A arrive, but parsing the response body is delayed.
+  for (const mode of ['success', 'error', 'network']) {
+    let finish, reject, parsing = false;
+    deferredWrite = mode === 'network' ? new Promise((resolve, fail) => { reject=fail; })
+      : Promise.resolve({ok:mode==='success',status:mode==='success'?201:400,json:()=> {
+          parsing=true; return new Promise(resolve => {finish=resolve;});
+        }});
+    get('descricao').value='Session A synthetic draft';
+    const old = get('form').events.submit({preventDefault(){}});
+    await new Promise(resolve=>setImmediate(resolve));
+    if (mode !== 'network') assert.equal(parsing,true);
+    get('logout').click();
+    get('access-token').value='other-test-token';get('authorize').click();
+    await new Promise(resolve=>setImmediate(resolve));
+    get('descricao').value='Session B synthetic draft';
+    const before = get('notice').textContent;
+    if (mode==='network') reject(new Error('old session error'));
+    else finish({error:'old session error'});
+    await old;
+    assert.equal(get('descricao').value,'Session B synthetic draft');
+    assert.equal(get('notice').textContent,before);
+    assert.equal(get('save').disabled,false);
+    deferredWrite=undefined;
+  }
+
+  // An old export failure must not put its diagnostic into the next session.
+  let rejectExport;
+  deferredExport = new Promise((resolve,reject)=>{rejectExport=reject;});
+  const exporting=get('exportar').click();
+  await new Promise(resolve=>setImmediate(resolve));
+  get('logout').click();
+  get('access-token').value='future-test-token';get('authorize').click();
+  await new Promise(resolve=>setImmediate(resolve));
+  const noticeBefore = get('notice').textContent;
+  rejectExport(new Error('old export error'));
+  await exporting;
+  assert.equal(get('notice').textContent,noticeBefore);
+  deferredExport=undefined;
+
+  // Completion of an old save cannot enable the newer save button.
+  let rejectOld, rejectNew;
+  deferredWrite = new Promise((resolve,reject)=>{rejectOld=reject;});
+  const oldSaving=get('form').events.submit({preventDefault(){}});
+  get('logout').click();
+  get('access-token').value='last-test-token';get('authorize').click();
+  deferredWrite = new Promise((resolve,reject)=>{rejectNew=reject;});
+  const newSaving=get('form').events.submit({preventDefault(){}});
+  rejectOld(new Error('old write error'));
+  await oldSaving;
+  assert.equal(get('save').disabled,true);
+  rejectNew(new Error('new write error'));
+  await newSaving;
+  assert.equal(get('save').disabled,false);
+  assert.equal(get('notice').textContent,'Falha ao salvar lançamento.');
 });

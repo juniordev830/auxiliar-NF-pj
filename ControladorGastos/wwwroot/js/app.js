@@ -62,6 +62,7 @@
         accessTokenInput.value = "";
         clearData();
         resetForm();
+        saveButton.disabled = false;
         notify(message);
     }
     function touchSession() {
@@ -98,24 +99,36 @@
         }
         const version = sessionVersion;
         touchSession();
-        const response = await fetch(url, {
-            ...options,
-            headers: { ...options.headers, Authorization: `Bearer ${accessToken}` },
-        });
-        if (version !== sessionVersion) {
-            throw new DOMException("Sessão alterada", "AbortError");
+        const ensureSession = () => {
+            if (version !== sessionVersion)
+                throw new DOMException("Sessão alterada", "AbortError");
+        };
+        try {
+            const response = await fetch(url, {
+                ...options,
+                headers: { ...options.headers, Authorization: `Bearer ${accessToken}` },
+            });
+            ensureSession();
+            if (response.status === 401) {
+                logout("Token inválido. Acesse novamente.");
+                throw new DOMException("Sessão inválida", "AbortError");
+            }
+            if (!response.ok) {
+                const body = await response.json().catch(() => ({}));
+                ensureSession();
+                throw new Error(body.error || `Não foi possível completar a operação (${response.status}).`);
+            }
+            if (response.status === 204)
+                return null;
+            const data = await response.json();
+            ensureSession();
+            return data;
         }
-        if (response.status === 401) {
-            logout("Token inválido. Acesse novamente.");
-            throw new DOMException("Sessão inválida", "AbortError");
+        catch (error) {
+            // Fetch/body failures from an earlier login must not surface in the new session.
+            ensureSession();
+            throw error;
         }
-        if (!response.ok) {
-            const body = await response.json().catch(() => ({}));
-            throw new Error(body.error || `Não foi possível completar a operação (${response.status}).`);
-        }
-        if (response.status === 204)
-            return null;
-        return response.json();
     }
     function cell(row, text, className = "") {
         const td = document.createElement("td");
@@ -297,8 +310,8 @@
             notify("Informe o token antes de exportar.", true);
             return;
         }
+        const version = sessionVersion;
         try {
-            const version = sessionVersion;
             touchSession();
             const response = await fetch(`/api/pj/exportar.csv?${period()}`, {
                 headers: { Authorization: `Bearer ${accessToken}` },
@@ -325,7 +338,8 @@
             setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
         }
         catch (error) {
-            notify(error instanceof Error ? error.message : "Falha ao exportar.", true);
+            if (version === sessionVersion)
+                notify(error instanceof Error ? error.message : "Falha ao exportar.", true);
         }
     });
     periodo.addEventListener("change", () => {
@@ -351,6 +365,7 @@
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
         saveButton.disabled = true;
+        const version = sessionVersion;
         const target = editId;
         const body = {
             ...(target === null ? {} : { versao: editVersion }),
@@ -385,7 +400,8 @@
             }
         }
         finally {
-            saveButton.disabled = false;
+            if (version === sessionVersion)
+                saveButton.disabled = false;
         }
     });
     clearData();
