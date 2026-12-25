@@ -133,6 +133,8 @@ jobs:
           python3 -m zipfile -e "$RUNNER_TEMP/local-1.zip" "$RUNNER_TEMP/clean-local"
           (cd "$RUNNER_TEMP/clean-local" && sha256sum -c SHA256SUMS)
           python3 tests/smoke_package_local.py "$RUNNER_TEMP/clean-local"
+          python3 tests/test_sqlite_upgrade.py --app "$RUNNER_TEMP/clean-local/app/ControladorGastos.dll" LegacyUpgradeTest.test_signed_identity_and_server_side_household LegacyUpgradeTest.test_startup_rejects_configured_kestrel_endpoint_override
+          (cd "$RUNNER_TEMP/clean-local" && sha256sum -c SHA256SUMS)
 
   pj-report-tests:
     runs-on: ubuntu-latest

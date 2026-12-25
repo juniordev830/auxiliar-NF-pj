@@ -12,12 +12,13 @@ O projeto inclui API residencial, módulo PJ e gerador Python. Não emite nota f
 6. Verifique acesso anônimo (401), leitura autorizada (200) e tentativa de escrita com leitor (403).
 7. Teste valores inválidos, datas fora do intervalo, categorias vazias e textos com caracteres especiais.
 8. Em instalação local descartável, configure uma credencial individual `read` e outra `admin` conforme o [guia](API_PJ_AUDITORIA.md#credenciais-individuais). Confirme 401 sem credencial, 200 para leitura e 403 para escrita com `read`; confirme que tokens compartilhados deixam de ser aceitos. Revogue uma credencial via `POST /api/session/logout` e confirme 401 no acesso seguinte. Não use credenciais reais nos testes.
-9. Com dois bancos de teste, faça um backup criptografado, recupere para um diretório novo e compare registros e totais. Guarde a chave fora do Git. Verifique também a recuperação após falhas, conforme o [guia de backup](BACKUP_E_RECUPERACAO.md).
+9. Em modo residencial, teste contas fictícias de residências distintas e a conta local legada. JWT inválido (inclusive audiência com barra final diferente) deve retornar 401; conta sem vínculo, 403. O servidor deve isolar cadastro, exclusão, transações e totais. Use chave pública RSA temporária, nunca um provedor real durante a regressão.
+10. Com dois bancos de teste, faça um backup criptografado, recupere para um diretório novo e compare registros e totais. Guarde a chave fora do Git. Verifique também a recuperação após falhas, conforme o [guia de backup](BACKUP_E_RECUPERACAO.md).
 
 Na raiz, com dependências instaladas:
 
 ```bash
-dotnet build ControladorGastos/ControladorGastos.csproj
+dotnet build ControladorGastos/ControladorGastos.csproj --configuration Release
 python -m pip install --require-hashes -r relatorios/requirements.lock.txt
 python -m pip install --require-hashes -r scripts/requirements-backup.lock.txt
 python -m pip install --require-hashes -r requirements-audit.lock.txt
@@ -37,14 +38,14 @@ O cliente Swift tem testes próprios: `cd swift-client && swift test` em ambient
 
 ## Migrações e regressão
 
-As migrações EF Core são aplicadas na inicialização para ambos os bancos. O arquivo [test_sqlite_upgrade.py](../tests/test_sqlite_upgrade.py) é utilizado no CI para verificar atualização de instalações legadas. Faça backup com a aplicação parada antes de atualizar; confira contagens, totais e exportações depois. Nunca apague arquivos de dados para resolver falhas.
+As migrações EF Core são aplicadas na inicialização para ambos os bancos. O arquivo [test_sqlite_upgrade.py](../tests/test_sqlite_upgrade.py) é utilizado no CI para verificar atualização de instalações legadas (reservadas em `@local`), isolamento de residência, JWT RS256 com audiência exata e a recusa de overrides de endpoint. O teste JWT e a recusa de override também rodam no candidato extraído. Execute com a porta local 5000 livre e `openssl` disponível. Faça backup com a aplicação parada antes de atualizar; confira contagens, totais e exportações depois. Nunca apague arquivos de dados para resolver falhas.
 
 O [workflow principal](../.github/workflows/ci.yml) executa build, auditoria NuGet, teste de migração, verificações básicas de API/autenticação e testes Python. O [workflow Swift](../.github/workflows/swift-client.yml) valida o cliente. Consulte os resultados no GitHub Actions; a presença de testes não garante segurança de produção.
 
 ## Pendências antes de produção
 
 - Cobertura de integração mais ampla para operações PJ, paginação e exportação.
-- Validar as credenciais individuais já implementadas e adicionar autorização por empresa e recurso; não existe isolamento multiusuário.
+- Validar um provedor JWT real, ciclo de chaves/sessões e limites operacionais. O isolamento por residência é implementado na API residencial, não no módulo PJ; falta autorização PJ por empresa e recurso.
 - Agendamento e teste periódico da recuperação. Definir retenção de dados, HTTPS e revisão de segurança para qualquer implantação externa.
 - Validação contábil antes de qualquer cadastro fiscal, cálculo de tributos ou emissão de notas.
 
