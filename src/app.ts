@@ -105,6 +105,7 @@ interface PjUtilsApi {
     accessTokenInput.value = "";
     clearData();
     resetForm();
+    saveButton.disabled = false;
     notify(message);
   }
 
@@ -150,23 +151,34 @@ interface PjUtilsApi {
     }
     const version = sessionVersion;
     touchSession();
-    const response = await fetch(url, {
-      ...options,
-      headers: { ...(options.headers as HeadersInit | undefined), Authorization: `Bearer ${accessToken}` },
-    });
-    if (version !== sessionVersion) {
-      throw new DOMException("Sessão alterada", "AbortError");
+    const ensureSession = (): void => {
+      if (version !== sessionVersion)
+        throw new DOMException("Sessão alterada", "AbortError");
+    };
+    try {
+      const response = await fetch(url, {
+        ...options,
+        headers: { ...(options.headers as HeadersInit | undefined), Authorization: `Bearer ${accessToken}` },
+      });
+      ensureSession();
+      if (response.status === 401) {
+        logout("Token inválido. Acesse novamente.");
+        throw new DOMException("Sessão inválida", "AbortError");
+      }
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({})) as { error?: string };
+        ensureSession();
+        throw new Error(body.error || `Não foi possível completar a operação (${response.status}).`);
+      }
+      if (response.status === 204) return null;
+      const data: unknown = await response.json();
+      ensureSession();
+      return data;
+    } catch (error) {
+      // Fetch/body failures from an earlier login must not surface in the new session.
+      ensureSession();
+      throw error;
     }
-    if (response.status === 401) {
-      logout("Token inválido. Acesse novamente.");
-      throw new DOMException("Sessão inválida", "AbortError");
-    }
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({})) as { error?: string };
-      throw new Error(body.error || `Não foi possível completar a operação (${response.status}).`);
-    }
-    if (response.status === 204) return null;
-    return response.json();
   }
 
   function cell(row: HTMLTableRowElement, text: string, className = ""): HTMLTableCellElement {
@@ -355,8 +367,8 @@ interface PjUtilsApi {
       notify("Informe o token antes de exportar.", true);
       return;
     }
+    const version = sessionVersion;
     try {
-      const version = sessionVersion;
       touchSession();
       const response = await fetch(`/api/pj/exportar.csv?${period()}`, {
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -380,7 +392,8 @@ interface PjUtilsApi {
       anchor.remove();
       setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Falha ao exportar.", true);
+      if (version === sessionVersion)
+        notify(error instanceof Error ? error.message : "Falha ao exportar.", true);
     }
   });
   periodo.addEventListener("change", () => {
@@ -407,6 +420,7 @@ interface PjUtilsApi {
   form.addEventListener("submit", async event => {
     event.preventDefault();
     saveButton.disabled = true;
+    const version = sessionVersion;
     const target = editId;
     const body = {
       ...(target === null ? {} : { versao: editVersion }),
@@ -440,7 +454,8 @@ interface PjUtilsApi {
         notify(error instanceof Error ? error.message : "Falha ao salvar lançamento.", true);
       }
     } finally {
-      saveButton.disabled = false;
+      if (version === sessionVersion)
+        saveButton.disabled = false;
     }
   });
 
