@@ -27,7 +27,7 @@ arquivos criptografados em um diretório novo. A recuperação recusa arquivos
 alterados, destinos já existentes e chaves inválidas. Os bancos originais nunca
 são substituídos automaticamente.
 
-Na criação e na restauração, o script verifica se o banco residencial contém as tabelas de pessoas e transações, se o banco PJ contém a tabela de lançamentos e se as chaves estrangeiras declaradas estão íntegras. Isso ajuda a identificar bancos trocados ou relações inconsistentes, mas não substitui uma validação das migrações ou dos saldos. Em caso de erro, preserve os arquivos originais e confira os caminhos antes de tentar novamente.
+Na criação e na restauração, o script verifica se o banco residencial contém as tabelas de pessoas e transações, se o banco PJ contém a tabela de lançamentos e se as chaves estrangeiras declaradas estão íntegras. Isso ajuda a identificar bancos trocados ou relações inconsistentes, mas não substitui uma validação das migrações ou dos saldos. Em caso de erro, preserve os arquivos originais e confira os caminhos antes de tentar novamente. O diagnóstico de falhas de acesso, integridade ou leitura da chave evita imprimir os caminhos privados; identifica o tipo de arquivo ou a operação, e o comando concluído ainda informa o destino informado pelo usuário.
 
 Para usar bancos recuperados: mantenha a API parada, preserve os arquivos originais e configure ConnectionStrings__DefaultConnection e ConnectionStrings__AuxiliarPj para os caminhos recuperados (Data Source=...). Inicie e confira totais com dados de teste. Não execute rollback destrutivo de migrações.
 

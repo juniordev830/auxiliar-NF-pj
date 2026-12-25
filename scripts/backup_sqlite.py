@@ -28,20 +28,20 @@ def digest(path):
 
 def check(path, expected_name, *, immutable=False):
     if not path.is_file() or path.is_symlink():
-        raise ValueError(f"Arquivo SQLite ausente ou inválido: {path}")
+        raise ValueError(f"Arquivo SQLite ausente ou inválido: {expected_name}")
     uri = path.resolve().as_uri() + "?mode=ro"
     if immutable:
         uri += "&immutable=1"
     with closing(sqlite3.connect(uri, uri=True)) as db:
         if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-            raise ValueError(f"Falha de integridade: {path}")
+            raise ValueError(f"Falha de integridade: {expected_name}")
         tables = {name.lower() for (name,) in db.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")}
         other_domain_tables = set().union(*(required for name, required in REQUIRED_TABLES.items()
                                           if name != expected_name))
         if not REQUIRED_TABLES[expected_name].issubset(tables) or tables & other_domain_tables:
             raise ValueError(f"Esquema incompatível com {expected_name}: confira se os bancos PJ e residencial foram trocados.")
         if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
-            raise ValueError(f"Falha de integridade referencial: {path}")
+            raise ValueError(f"Falha de integridade referencial: {expected_name}")
 
 def copy_sqlite(src, dst):
     check(src, dst.name)
@@ -97,12 +97,12 @@ def backup(residential, pj, destination, *, key_file=None):
 
 def open_backup_member(path):
     if not stat.S_ISREG(path.lstat().st_mode):
-        raise ValueError(f"Arquivo de backup não é regular: {path.name}")
+        raise ValueError("Arquivo de backup ou chave não é regular.")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     descriptor = os.open(path, flags)
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            raise ValueError(f"Arquivo de backup não é regular: {path.name}")
+            raise ValueError("Arquivo de backup ou chave não é regular.")
         return os.fdopen(descriptor, "rb")
     except BaseException:
         os.close(descriptor)
@@ -110,10 +110,13 @@ def open_backup_member(path):
 
 
 def read_key(path):
-    with open_backup_member(Path(path)) as stream:
-        if os.name == "posix" and os.fstat(stream.fileno()).st_mode & 0o077:
-            raise ValueError("O arquivo de chave deve ter permissão exclusiva do proprietário.")
-        key = stream.read(KEY_SIZE + 1)
+    try:
+        with open_backup_member(Path(path)) as stream:
+            if os.name == "posix" and os.fstat(stream.fileno()).st_mode & 0o077:
+                raise ValueError("O arquivo de chave deve ter permissão exclusiva do proprietário.")
+            key = stream.read(KEY_SIZE + 1)
+    except OSError as error:
+        raise ValueError("Arquivo de chave indisponível.") from error
     if len(key) != KEY_SIZE:
         raise ValueError("A chave deve conter exatamente 32 bytes aleatórios.")
     return key
@@ -262,7 +265,15 @@ def main():
             )
         else:
             result = generate_key(args.destino)
-    except (OSError, ValueError, sqlite3.Error) as error:
+    except FileExistsError:
+        parser.error("O destino já existe; escolha um novo nome.")
+    except OSError:
+        parser.error("Falha de acesso ou gravação; confira a origem, o destino e as permissões.")
+    except sqlite3.Error:
+        parser.error("Falha de leitura ou integridade SQLite; confira os bancos.")
+    except (UnicodeError, json.JSONDecodeError):
+        parser.error("Manifesto de backup contém dados inválidos.")
+    except ValueError as error:
         parser.error(str(error))
     print(f"Concluído: {result}")
 
