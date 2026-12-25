@@ -34,7 +34,13 @@ namespace ControladorGastos.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Residencia")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
+                    b.HasIndex("Residencia");
 
                     b.ToTable("Pessoas");
                 });

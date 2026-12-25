@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ControladorGastos.PJ;
 
-internal sealed record ApiCredential(string UserId, byte[] Hash, bool CanWrite, DateTime ExpiresAt);
+internal sealed record ApiCredential(string UserId, byte[] Hash, bool CanWrite, DateTime ExpiresAt, string? Household);
 
 internal sealed class ApiCredentials
 {
@@ -28,6 +28,10 @@ internal sealed class ApiCredentials
         {
             var id = entry.Key;
             var role = entry["Role"];
+            var household = entry["Household"];
+            if (household is not null && (household.Length is < 1 or > 64 ||
+                !household.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')))
+                throw new InvalidOperationException("Identificador de residência inválido.");
             var hashHex = entry["TokenHash"];
             if (id.Length is < 1 or > 64 || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ||
                 role is not ("admin" or "read") ||
@@ -37,7 +41,7 @@ internal sealed class ApiCredentials
             {
                 throw new InvalidOperationException("Configuração inválida em GASTOS_CREDENCIAIS.");
             }
-            credentials.Add(id, new ApiCredential(id, Convert.FromHexString(hashHex), role == "admin", expiresAt.UtcDateTime));
+            credentials.Add(id, new ApiCredential(id, Convert.FromHexString(hashHex), role == "admin", expiresAt.UtcDateTime, household));
         }
     }
 
