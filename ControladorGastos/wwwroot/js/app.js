@@ -26,8 +26,10 @@
     let editId = null;
     let editVersion = null;
     let sessionVersion = 0;
+    let draftVersion = 0;
     let sessionTimer;
     function resetForm() {
+        draftVersion++;
         editId = null;
         editVersion = null;
         form.reset();
@@ -72,6 +74,7 @@
         }
     }
     function openEntryForm(item, mode) {
+        draftVersion++;
         const copying = mode === "copy";
         editId = copying ? null : item.id;
         editVersion = copying ? null : item.versao;
@@ -362,10 +365,14 @@
             void load();
         }
     });
+    form.addEventListener("input", () => { draftVersion++; });
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
+        if (saveButton.disabled)
+            return;
         saveButton.disabled = true;
         const version = sessionVersion;
+        const submittedDraft = draftVersion;
         const target = editId;
         const body = {
             ...(target === null ? {} : { versao: editVersion }),
@@ -388,10 +395,18 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(body),
             });
-            resetForm();
-            page = 1;
-            periodo.value = body.competencia.slice(0, 7);
-            notify("Lançamento salvo com sucesso.");
+            // A user can start another entry while the request is in progress.
+            // Preserve that newer draft and the chosen period; only reset the
+            // submitted form if it is still the same revision.
+            if (submittedDraft === draftVersion) {
+                resetForm();
+                page = 1;
+                periodo.value = body.competencia.slice(0, 7);
+                notify("Lançamento salvo com sucesso.");
+            }
+            else {
+                notify("Lançamento salvo com sucesso. Rascunho atual preservado.");
+            }
             await load();
         }
         catch (error) {

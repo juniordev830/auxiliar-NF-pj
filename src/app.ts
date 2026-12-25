@@ -65,9 +65,11 @@ interface PjUtilsApi {
   let editId: number | null = null;
   let editVersion: number | null = null;
   let sessionVersion = 0;
+  let draftVersion = 0;
   let sessionTimer: number | undefined;
 
   function resetForm(): void {
+    draftVersion++;
     editId = null;
     editVersion = null;
     form.reset();
@@ -120,6 +122,7 @@ interface PjUtilsApi {
   }
 
   function openEntryForm(item: LancamentoPj, mode: "copy" | "edit"): void {
+    draftVersion++;
     const copying = mode === "copy";
     editId = copying ? null : item.id;
     editVersion = copying ? null : item.versao;
@@ -417,10 +420,13 @@ interface PjUtilsApi {
     }
   });
 
+  form.addEventListener("input", () => { draftVersion++; });
   form.addEventListener("submit", async event => {
     event.preventDefault();
+    if (saveButton.disabled) return;
     saveButton.disabled = true;
     const version = sessionVersion;
+    const submittedDraft = draftVersion;
     const target = editId;
     const body = {
       ...(target === null ? {} : { versao: editVersion }),
@@ -444,10 +450,17 @@ interface PjUtilsApi {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      resetForm();
-      page = 1;
-      periodo.value = body.competencia.slice(0, 7);
-      notify("Lançamento salvo com sucesso.");
+      // A user can start another entry while the request is in progress.
+      // Preserve that newer draft and the chosen period; only reset the
+      // submitted form if it is still the same revision.
+      if (submittedDraft === draftVersion) {
+        resetForm();
+        page = 1;
+        periodo.value = body.competencia.slice(0, 7);
+        notify("Lançamento salvo com sucesso.");
+      } else {
+        notify("Lançamento salvo com sucesso. Rascunho atual preservado.");
+      }
       await load();
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {

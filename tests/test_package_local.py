@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 import zipfile
@@ -25,6 +26,17 @@ class LocalPackageTests(unittest.TestCase):
             with zipfile.ZipFile(first) as z:
                 self.assertIsNone(z.testzip()); self.assertIn('SHA256SUMS', z.namelist()); self.assertEqual(z.read('VERSION.txt'), b'1.0.0\n'); self.assertIn('app/wwwroot/index.html', z.namelist())
             with self.assertRaises(FileExistsError): module.package(root, pub, root / 'nuget', first)
+            # An allowlisted file must never include bytes from an unrelated
+            # file through an alias. All fixtures are synthetic and temporary.
+            original = root / 'synthetic-private.txt'
+            original.write_bytes(b'fictional private fixture')
+            dll = pub / 'ControladorGastos.dll'
+            dll.unlink()
+            os.link(original, dll)
+            with self.assertRaises(ValueError): module.package(root, pub, root / 'nuget', root / 'linked.zip')
+            self.assertFalse((root / 'linked.zip').exists())
+            self.assertEqual(original.read_bytes(), b'fictional private fixture')
+            dll.unlink(); dll.write_bytes(b'fixture')
             manifest_path = pub / 'ControladorGastos.staticwebassets.endpoints.json'
             manifest_path.write_bytes(b'not JSON: synthetic sensitive fixture')
             sdk = root / 'sdk.zip'

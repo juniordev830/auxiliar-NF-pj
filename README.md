@@ -109,7 +109,7 @@ Consulte [histórico](CHANGELOG.md) e instruções de backup/retorno antes de at
 ```mermaid
 flowchart TD
   subgraph U["Interfaces"]
-    W("Painéis PJ<br/>wwwroot")
+    W("Painéis PJ<br/>Sessão e rascunhos locais · wwwroot")
     S("CLI residencial<br/>swift-client")
   end
   subgraph P["Servidor local .NET 8"]
@@ -259,7 +259,7 @@ Consulte os parâmetros, regras e exemplos na [documentação técnica](DOCUMENT
 
 A API escuta exclusivamente em `127.0.0.1:5000` e exige autenticação em todas as rotas `/api`, exceto `/api/health`. No modo local padrão, configure dois tokens compartilhados diferentes, com pelo menos 32 bytes UTF-8: um para leitura e outro para administração. Também é possível configurar [credenciais individuais com papel e validade](docs/API_PJ_AUDITORIA.md#credenciais-individuais); nesse modo, os tokens compartilhados deixam de ser aceitos. Para exigir esse modo mesmo se a lista de credenciais estiver vazia, use `GASTOS_REQUIRE_INDIVIDUAL_CREDENTIALS=true`.
 
-Acesso ausente ou inválido retorna 401; um leitor tentando escrever recebe 403. O painel mantém o token apenas em memória e limpa a sessão local após 15 minutos sem requisições. Respostas atrasadas de uma sessão anterior não alteram o formulário nem exibem erros na sessão seguinte; uma escrita já recebida pelo servidor pode ter sido concluída antes da troca de sessão. Sair do painel remove o token do navegador, mas não revoga a credencial no servidor. Com credenciais individuais, `POST /api/session/logout` revoga a credencial apresentada; para preservar a revogação após recuperar um banco financeiro antigo, configure um [banco de revogações separado](docs/API_PJ_AUDITORIA.md#revogações-fora-do-backup-financeiro). Os papéis `read` e `admin` ainda não restringem registros por empresa ou proprietário. Não publique a aplicação na internet nem use dados financeiros reais nesta fase.
+Acesso ausente ou inválido retorna 401; um leitor tentando escrever recebe 403. O painel mantém o token apenas em memória e limpa a sessão local após 15 minutos sem requisições. Enquanto um lançamento está sendo salvo, novos envios do formulário são ignorados. Se o usuário começar ou modificar outro rascunho durante a espera, a resposta não apagará esse rascunho nem mudará o período selecionado. Respostas atrasadas de uma sessão anterior não alteram o formulário nem exibem erros na sessão seguinte; uma escrita já recebida pelo servidor pode ter sido concluída antes da troca de sessão. Sair do painel remove o token do navegador, mas não revoga a credencial no servidor. Com credenciais individuais, `POST /api/session/logout` revoga a credencial apresentada; para preservar a revogação após recuperar um banco financeiro antigo, configure um [banco de revogações separado](docs/API_PJ_AUDITORIA.md#revogações-fora-do-backup-financeiro). Os papéis `read` e `admin` ainda não restringem registros por empresa ou proprietário. Não publique a aplicação na internet nem use dados financeiros reais nesta fase.
 
 Os bancos `controlador-gastos.db` e `auxiliar-pj.db` são independentes; não há transferência automática de dados residenciais para PJ. As migrações do EF Core são aplicadas na inicialização. Antes de atualizar, pare o servidor e faça backup dos dois bancos (e de eventuais arquivos auxiliares SQLite); confira os dados após reiniciar. Não exclua o banco para resolver falhas. Use o [guia de backup e recuperação](docs/BACKUP_E_RECUPERACAO.md).
 
