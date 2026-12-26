@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from backup_sqlite import backup, copy_sqlite, digest, restore, NAMES
@@ -88,6 +89,52 @@ class BackupTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 restore(saved, root / "tampered", allow_legacy_plaintext=True)
             self.assertFalse((root / "tampered").exists())
+
+    def test_legacy_restore_bounds_each_database_before_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            saved = self.create_legacy_backup(self.create_databases(root), root / "legacy")
+            initial = {member.name: member.read_bytes() for member in saved.iterdir()}
+            largest = max((saved / name).stat().st_size for name in NAMES)
+            # Exercise the format limit without allocating tens of gigabytes.
+            with patch("backup_sqlite.MAX_MEMBER_SIZE", largest, create=True):
+                restored = restore(saved, root / "at-limit", allow_legacy_plaintext=True)
+                for name in NAMES:
+                    self.assertEqual((restored / name).read_bytes(), initial[name])
+            with patch("backup_sqlite.MAX_MEMBER_SIZE", largest - 1, create=True):
+                with self.assertRaisesRegex(ValueError, "Tamanho inválido"):
+                    restore(saved, root / "over-limit", allow_legacy_plaintext=True)
+            self.assertFalse((root / "over-limit").exists())
+            self.assertEqual(list(root.glob(".pj-temporario-*")), [])
+            self.assertEqual({member.name: member.read_bytes() for member in saved.iterdir()}, initial)
+
+    def test_legacy_restore_rejects_growth_beyond_initial_size_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            saved = self.create_legacy_backup(self.create_databases(root), root / "legacy")
+            target = saved / NAMES[0]
+            original = target.read_bytes()
+            limit = len(original) - 1
+            real_fstat = os.fstat
+            target_stat = target.stat()
+
+            def initially_smaller(fd):
+                from types import SimpleNamespace
+                result = real_fstat(fd)
+                if (result.st_dev, result.st_ino) == (target_stat.st_dev, target_stat.st_ino):
+                    return SimpleNamespace(st_mode=result.st_mode, st_nlink=result.st_nlink,
+                                           st_size=limit)
+                return result
+
+            # Simulate a size check that becomes stale while the descriptor
+            # provides its actual, one-byte-too-large content.
+            with patch("backup_sqlite.MAX_MEMBER_SIZE", limit), patch(
+                    "backup_sqlite.os.fstat", side_effect=initially_smaller):
+                with self.assertRaisesRegex(ValueError, "Tamanho inválido"):
+                    restore(saved, root / "over-limit", allow_legacy_plaintext=True)
+            self.assertFalse((root / "over-limit").exists())
+            self.assertEqual(list(root.glob(".pj-temporario-*")), [])
+            self.assertEqual(target.read_bytes(), original)
 
     def test_encrypted_backup_restore_and_authentication(self):
         with tempfile.TemporaryDirectory() as directory:

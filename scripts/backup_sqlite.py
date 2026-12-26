@@ -11,7 +11,7 @@ import stat
 import tempfile
 from contextlib import closing
 
-from backup_crypto import KEY_SIZE, decrypt_member, encrypt_member, generate_key
+from backup_crypto import CHUNK_SIZE, KEY_SIZE, MAX_MEMBER_SIZE, decrypt_member, encrypt_member, generate_key
 
 NAMES = ("controlador-gastos.db", "auxiliar-pj.db")
 REQUIRED_TABLES = {
@@ -208,9 +208,19 @@ def restore(source, destination, *, key_file=None, allow_legacy_plaintext=False)
                 with open_backup_member(source / (name + ".enc")) as stream:
                     decrypt_member(stream, staged, key, name)
             else:
-                with open_backup_member(source / name) as stream, staged.open("xb") as copy:
-                    shutil.copyfileobj(stream, copy, length=1024 * 1024)
-                os.chmod(staged, 0o600)
+                with open_backup_member(source / name) as stream:
+                    if os.fstat(stream.fileno()).st_size > MAX_MEMBER_SIZE:
+                        raise ValueError(f"Tamanho inválido: {name}")
+                    with staged.open("xb") as copy:
+                        os.chmod(staged, 0o600)
+                        remaining = MAX_MEMBER_SIZE
+                        # The descriptor may grow after fstat; bound the actual
+                        # copied bytes as well as the initial size.
+                        while chunk := stream.read(min(CHUNK_SIZE, remaining + 1)):
+                            if len(chunk) > remaining:
+                                raise ValueError(f"Tamanho inválido: {name}")
+                            copy.write(chunk)
+                            remaining -= len(chunk)
             if digest(staged) != files[name]:
                 raise ValueError(f"Checksum inválido: {name}")
             check(staged, name, immutable=True)
