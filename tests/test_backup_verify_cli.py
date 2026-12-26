@@ -46,6 +46,40 @@ class VerifyCliTest(unittest.TestCase):
                     self.assertFalse(destination.exists())
                     self.assertFalse(list(folder.glob(".pj-temporario-*")))
 
+    def test_manifest_malformed_structure_returns_private_diagnostic(self):
+        script = Path(__file__).resolve().parents[1] / "scripts" / "backup_sqlite.py"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "SYNTHETIC_PRIVATE_PATH"
+            source.mkdir()
+            for file, tables in zip(NAMES, (("Pessoas", "Transacoes"), ("Lancamentos",))):
+                with closing(sqlite3.connect(source / file)) as db, db:
+                    for table in tables:
+                        db.execute(f"CREATE TABLE {table} (id INTEGER PRIMARY KEY)")
+            valid = {"version": 1, "files": {name: digest(source / name) for name in NAMES}}
+            manifest = source / "manifest.json"
+            for index, payload in enumerate((
+                b"[" * 1500 + b"]" * 1500,
+                json.dumps({**valid, "extra": "SYNTHETIC_PRIVATE_VALUE"}).encode(),
+                json.dumps({**valid, "extra": float("nan")}).encode(),
+            )):
+                with self.subTest(payload_bytes=len(payload)):
+                    manifest.write_bytes(payload)
+                    before = {p.name: digest(p) for p in source.iterdir()}
+                    destination = root / f"restored-{index}"
+                    result = subprocess.run([
+                        sys.executable, str(script), "restore", "--origem", str(source),
+                        "--destino", str(destination), "--allow-legacy-plaintext",
+                    ], capture_output=True, text=True, timeout=15)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("Manifesto", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertNotIn("SYNTHETIC_PRIVATE", result.stderr)
+                    self.assertFalse(destination.exists())
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual({p.name: digest(p) for p in source.iterdir()}, before)
+                    self.assertFalse(list(root.glob(".pj-temporario-*")))
+
     def test_verify_cli_validates_both_formats_without_publish(self):
         script = Path(__file__).resolve().parents[1] / "scripts" / "backup_sqlite.py"
         with tempfile.TemporaryDirectory() as directory:

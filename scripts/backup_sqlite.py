@@ -142,9 +142,14 @@ def unique_manifest_fields(pairs):
 def parse_manifest(data, version):
     if len(data) > 4096:
         raise ValueError("Manifesto de backup excede 4 KiB.")
-    manifest = json.loads(data, object_pairs_hook=unique_manifest_fields)
-    files = manifest.get("files") if isinstance(manifest, dict) else None
-    manifest_version = manifest.get("version") if isinstance(manifest, dict) else None
+    try:
+        manifest = json.loads(data, object_pairs_hook=unique_manifest_fields)
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
+        raise ValueError("Manifesto de backup inválido.") from error
+    if not isinstance(manifest, dict) or set(manifest) != {"version", "files"}:
+        raise ValueError("Manifesto de backup inválido: campos inesperados ou ausentes.")
+    files = manifest["files"]
+    manifest_version = manifest["version"]
     if (not isinstance(files, dict) or type(manifest_version) is not int or manifest_version != version or
             set(files) != set(NAMES) or any(not isinstance(value, str) or
                 re.fullmatch(r"[0-9a-f]{64}", value) is None for value in files.values())):
