@@ -48,8 +48,21 @@ def check(path, expected_name, *, immutable=False):
 def copy_sqlite(src, dst):
     check(src, dst.name)
     with closing(sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as source:
+        page_size = source.execute("PRAGMA page_size").fetchone()[0]
+        page_count = source.execute("PRAGMA page_count").fetchone()[0]
+
+        def check_size(total_pages):
+            if total_pages * page_size > MAX_MEMBER_SIZE:
+                raise ValueError(f"Tamanho inválido: {dst.name}")
+
+        # The logical database includes pages in WAL; the source file's size
+        # alone need not represent the snapshot that will be copied.
+        check_size(page_count)
         with closing(sqlite3.connect(dst)) as target:
-            source.backup(target)
+            source.backup(target, pages=128,
+                          progress=lambda status, remaining, total: check_size(total))
+    if dst.stat().st_size > MAX_MEMBER_SIZE:
+        raise ValueError(f"Tamanho inválido: {dst.name}")
     os.chmod(dst, 0o600)
     check(dst, dst.name, immutable=True)
 

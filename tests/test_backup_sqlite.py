@@ -90,6 +90,50 @@ class BackupTest(unittest.TestCase):
                 restore(saved, root / "tampered", allow_legacy_plaintext=True)
             self.assertFalse((root / "tampered").exists())
 
+    def test_backup_rejects_oversize_before_copying_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            residential, pj = self.create_databases(root)
+            key = generate_key(root / "backup.key")
+            original = [digest(path) for path in (residential, pj)]
+            with closing(sqlite3.connect(residential)) as db:
+                page_count = db.execute("PRAGMA page_count").fetchone()[0]
+                page_size = db.execute("PRAGMA page_size").fetchone()[0]
+            with patch("backup_sqlite.MAX_MEMBER_SIZE", page_count * page_size - 1):
+                with self.assertRaisesRegex(ValueError, "Tamanho inválido"):
+                    backup(residential, pj, root / "oversize", key_file=key)
+            self.assertFalse((root / "oversize").exists())
+            self.assertEqual(list(root.glob(".pj-temporario-*")), [])
+            with patch("backup_sqlite.MAX_MEMBER_SIZE", page_count * page_size):
+                saved = backup(residential, pj, root / "at-limit", key_file=key)
+            recovered = restore(saved, root / "recovered", key_file=key)
+            self.assertEqual((recovered / NAMES[0]).stat().st_size, page_count * page_size)
+            self.assertEqual([digest(path) for path in (residential, pj)], original)
+
+    def test_snapshot_size_includes_pages_in_wal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            residential, _ = self.create_databases(root)
+            destination = root / "copy" / NAMES[0]
+            destination.parent.mkdir()
+            with closing(sqlite3.connect(residential)) as db:
+                db.execute("PRAGMA journal_mode=WAL")
+                db.execute("PRAGMA wal_autocheckpoint=0")
+                db.execute("CREATE TABLE wal_sample (value BLOB)")
+                db.execute("INSERT INTO wal_sample VALUES (zeroblob(32768))")
+                db.commit()
+                physical_size = residential.stat().st_size
+                logical_size = db.execute("PRAGMA page_count").fetchone()[0] * db.execute("PRAGMA page_size").fetchone()[0]
+                self.assertGreater(logical_size, physical_size)
+                with patch("backup_sqlite.MAX_MEMBER_SIZE", physical_size):
+                    with self.assertRaisesRegex(ValueError, "Tamanho inválido"):
+                        copy_sqlite(residential, destination)
+                self.assertFalse(destination.exists())
+                with patch("backup_sqlite.MAX_MEMBER_SIZE", logical_size):
+                    copy_sqlite(residential, destination)
+                with closing(sqlite3.connect(destination)) as copied:
+                    self.assertEqual(copied.execute("SELECT length(value) FROM wal_sample").fetchone(), (32768,))
+
     def test_legacy_restore_bounds_each_database_before_publication(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
