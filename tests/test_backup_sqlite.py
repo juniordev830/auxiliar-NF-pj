@@ -134,6 +134,51 @@ class BackupTest(unittest.TestCase):
                 with closing(sqlite3.connect(destination)) as copied:
                     self.assertEqual(copied.execute("SELECT length(value) FROM wal_sample").fetchone(), (32768,))
 
+    def test_backup_aborts_when_writer_locks_source_after_validation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            residential, pj = self.create_databases(root)
+            key = generate_key(root / "backup.key")
+            original = [digest(path) for path in (residential, pj)]
+            connect = sqlite3.connect
+            statuses = []
+
+            class LockedDuringBackup(sqlite3.Connection):
+                def backup(self, target, *, pages, progress):
+                    # Once preflight and page_count succeeded, acquire a real
+                    # exclusive lock before the first SQLite backup step.
+                    self.execute("PRAGMA busy_timeout=0")
+                    with closing(connect(residential)) as writer:
+                        writer.execute("BEGIN EXCLUSIVE")
+                        def observe(status, remaining, total):
+                            statuses.append(status)
+                            # Guard the regression test against indefinite retries.
+                            if len(statuses) > 1:
+                                raise AssertionError("SQLite backup retried a locked source")
+                            progress(status, remaining, total)
+                        super().backup(target, pages=pages, progress=observe, sleep=0)
+
+            def with_lock_on_copy(*args, **kwargs):
+                if kwargs.get("uri"):
+                    kwargs["factory"] = LockedDuringBackup
+                return connect(*args, **kwargs)
+
+            with patch("backup_sqlite.sqlite3.connect", side_effect=with_lock_on_copy):
+                with self.assertRaisesRegex(ValueError, "Bloqueio SQLite"):
+                    backup(residential, pj, root / "locked", key_file=key)
+            self.assertIn(statuses[0], (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED))
+            self.assertEqual(len(statuses), 1)
+            self.assertFalse((root / "locked").exists())
+            self.assertEqual(list(root.glob(".pj-temporario-*")), [])
+            self.assertEqual([digest(path) for path in (residential, pj)], original)
+            # After the writer released its lock, retry without any data changes.
+            saved = backup(residential, pj, root / "retry", key_file=key)
+            restored = restore(saved, root / "recovered", key_file=key)
+            for index, name in enumerate(NAMES):
+                with closing(sqlite3.connect(restored / name)) as recovered:
+                    self.assertEqual(recovered.execute("SELECT value FROM sample").fetchone(), (index,))
+            self.assertEqual([digest(path) for path in (residential, pj)], original)
+
     def test_legacy_restore_bounds_each_database_before_publication(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

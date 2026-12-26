@@ -73,7 +73,7 @@ Sistema local de gestão financeira para profissionais PJ, freelancers e pequena
 
 - Bancos SQLite independentes para os módulos PJ e residencial.
 - Migração automática do esquema na inicialização.
-- Backup manual e recuperação em destino separado.
+- Backup manual e recuperação em destino separado; a cópia offline aborta em caso de bloqueio SQLite em vez de aguardar indefinidamente.
 - Criptografia AES-256-GCM obrigatória para novos backups; a chave deve ser guardada separadamente.
 - Scripts de diagnóstico e inicialização no Windows.
 - Testes em C#, Python e Swift.
@@ -126,7 +126,7 @@ flowchart TD
     RD[("SQLite residencial")]
     CSV("CSV")
     PY("Relatório HTML<br/>relatorios")
-    B("Backup AES-GCM<br/>cópia SQLite com limite de páginas · backup_sqlite.py")
+    B("Backup AES-GCM<br/>cópia SQLite limitada e sem retry indefinido · backup_sqlite.py")
     V("Verificação / recuperação<br/>membros exatos, sem links físicos múltiplos e integridade")
   end
   W -->|"consulta e registra"| A

@@ -25,7 +25,7 @@ python scripts/backup_sqlite.py restore --origem backups/antes-da-atualizacao --
 O comando usa a API de backup do SQLite, verifica integridade e grava os
 arquivos criptografados em um diretório novo. A recuperação recusa arquivos
 alterados, destinos já existentes e chaves inválidas. Os bancos originais nunca
-são substituídos automaticamente.
+são substituídos automaticamente. Se uma etapa de cópia retornar SQLite BUSY ou LOCKED após a espera de acesso do SQLite, o comando aborta a criação em vez de repetir indefinidamente. A cópia temporária é removida, o destino não é publicado e os bancos originais são preservados. Pare a aplicação e outros gravadores e tente novamente. Esse tratamento não impõe prazo máximo a operações de disco nem garante consistência entre os dois bancos enquanto houver gravações concorrentes.
 
 Na criação e na restauração, o script verifica se o banco residencial contém as tabelas de pessoas e transações, se o banco PJ contém a tabela de lançamentos e se as chaves estrangeiras declaradas estão íntegras. Isso ajuda a identificar bancos trocados ou relações inconsistentes, mas não substitui uma validação das migrações ou dos saldos. Em caso de erro, preserve os arquivos originais e confira os caminhos antes de tentar novamente. O diagnóstico de falhas de acesso, integridade ou leitura da chave evita imprimir os caminhos privados; identifica o tipo de arquivo ou a operação, e o comando concluído ainda informa o destino informado pelo usuário.
 
