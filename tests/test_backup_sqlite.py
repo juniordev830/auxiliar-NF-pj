@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -228,6 +229,44 @@ class BackupTest(unittest.TestCase):
                         self.assertFalse(target.exists())
                         self.assertEqual({p.name: digest(p) for p in source.iterdir()}, original)
                         unexpected.unlink()
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX hard links")
+    def test_rejects_hard_linked_sources_key_and_backup_members(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dbs = self.create_databases(root)
+            key = generate_key(root / "key")
+            alias = root / "alias"
+            originals = [digest(p) for p in (*dbs, key)]
+            for path in (*dbs, key):
+                with self.subTest(backup=path.name):
+                    destination = root / (path.name + "-target")
+                    os.link(path, alias)
+                    try:
+                        with self.assertRaisesRegex(ValueError, "links físicos"):
+                            backup(*dbs, destination, key_file=key)
+                        self.assertFalse(destination.exists())
+                    finally:
+                        alias.unlink()
+                    self.assertEqual([digest(p) for p in (*dbs, key)], originals)
+            for saved, options in (
+                (backup(*dbs, root / "encrypted", key_file=key), {"key_file": key}),
+                (self.create_legacy_backup(dbs, root / "legacy"), {"allow_legacy_plaintext": True}),
+            ):
+                before = {p.name: digest(p) for p in saved.iterdir()}
+                for member in sorted(saved.iterdir()):
+                    with self.subTest(restore=member.name):
+                        destination = root / (saved.name + "-" + member.name + "-target")
+                        os.link(member, alias)
+                        try:
+                            with self.assertRaisesRegex(ValueError, "links físicos"):
+                                restore(saved, destination, **options)
+                            self.assertFalse(destination.exists())
+                        finally:
+                            alias.unlink()
+                        self.assertEqual({p.name: digest(p) for p in saved.iterdir()}, before)
+                recovered = restore(saved, root / (saved.name + "-recovered"), **options)
+                self.assertEqual(set(p.name for p in recovered.iterdir()), set(NAMES))
 
     def test_restore_rejects_noninteger_manifest_versions(self):
         with tempfile.TemporaryDirectory() as directory:

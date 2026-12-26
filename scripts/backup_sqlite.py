@@ -29,6 +29,8 @@ def digest(path):
 def check(path, expected_name, *, immutable=False):
     if not path.is_file() or path.is_symlink():
         raise ValueError(f"Arquivo SQLite ausente ou inválido: {expected_name}")
+    if path.lstat().st_nlink != 1:
+        raise ValueError(f"Arquivo SQLite com múltiplos links físicos: {expected_name}")
     uri = path.resolve().as_uri() + "?mode=ro"
     if immutable:
         uri += "&immutable=1"
@@ -96,13 +98,19 @@ def backup(residential, pj, destination, *, key_file=None):
     return destination
 
 def open_backup_member(path):
-    if not stat.S_ISREG(path.lstat().st_mode):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode):
         raise ValueError("Arquivo de backup ou chave não é regular.")
+    if info.st_nlink != 1:
+        raise ValueError("Arquivo de backup ou chave com múltiplos links físicos.")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     descriptor = os.open(path, flags)
     try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
             raise ValueError("Arquivo de backup ou chave não é regular.")
+        if info.st_nlink != 1:
+            raise ValueError("Arquivo de backup ou chave com múltiplos links físicos.")
         return os.fdopen(descriptor, "rb")
     except BaseException:
         os.close(descriptor)
