@@ -58,9 +58,16 @@ def copy_sqlite(src, dst):
         # The logical database includes pages in WAL; the source file's size
         # alone need not represent the snapshot that will be copied.
         check_size(page_count)
+        def check_progress(status, remaining, total):
+            # SQLite's backup API can retry BUSY/LOCKED indefinitely even
+            # after the connection's busy timeout. This is an offline backup:
+            # stop rather than leave a partially copied database waiting.
+            if status in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise ValueError(f"Bloqueio SQLite durante a cópia: {dst.name}. Pare a aplicação e tente novamente.")
+            check_size(total)
+
         with closing(sqlite3.connect(dst)) as target:
-            source.backup(target, pages=128,
-                          progress=lambda status, remaining, total: check_size(total))
+            source.backup(target, pages=128, progress=check_progress)
     if dst.stat().st_size > MAX_MEMBER_SIZE:
         raise ValueError(f"Tamanho inválido: {dst.name}")
     os.chmod(dst, 0o600)
