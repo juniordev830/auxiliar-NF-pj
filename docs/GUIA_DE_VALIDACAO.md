@@ -50,3 +50,5 @@ O [workflow principal](../.github/workflows/ci.yml) executa build, auditoria NuG
 - Validação contábil antes de qualquer cadastro fiscal, cálculo de tributos ou emissão de notas.
 
 A suíte de integração PJ roda no CI com a API local. Os testes JavaScript usam simulações e não substituem uma verificação em navegador real, especialmente para autenticação, edição e duplicação. Consulte [backup](BACKUP_E_RECUPERACAO.md) e [revisão de segurança](REVISAO_SEGURANCA.md).
+
+- Verifique que o manifesto com campos adicionais, valores JSON fora do formato ou níveis excessivos de aninhamento não publica destino e não exibe o conteúdo ou caminho privado (testes CLI de backup).
