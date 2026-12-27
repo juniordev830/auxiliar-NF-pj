@@ -16,6 +16,12 @@ REQUIRED = {APP + ext for ext in ('.dll', '.deps.json', '.runtimeconfig.json')}
 NOTICE = re.compile(r'^(?:licen[cs]e|notice|thirdpartynotices|copying)(?:[._-].*)?$', re.I)
 
 
+def fingerprint(info):
+    # Compare identity, link count, size and mutation metadata from the descriptor.
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink,
+            info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 def safe_read(base, rel):
     p = PurePosixPath(rel)
     if p.is_absolute() or '..' in p.parts or '\\' in rel:
@@ -29,12 +35,22 @@ def safe_read(base, rel):
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise ValueError(f'Arquivo obrigatório não regular ou com links físicos: {rel}')
-        return source.read()
+        data = source.read()
+        after = os.fstat(source.fileno())
+        try:
+            current = path.stat(follow_symlinks=False)
+        except OSError:
+            raise ValueError('Arquivo de entrada mudou durante a leitura.') from None
+        if (len(data) != info.st_size or fingerprint(info) != fingerprint(after)
+                or fingerprint(after) != fingerprint(current)):
+            raise ValueError('Arquivo de entrada mudou durante a leitura.')
+        return data
 
 
 def package(root, published, nuget, destination):
     root, published, nuget = map(Path.resolve, (root, published, nuget))
-    deps = json.loads(safe_read(published, APP + '.deps.json'))
+    deps_bytes = safe_read(published, APP + '.deps.json')
+    deps = json.loads(deps_bytes)
     allowed = set(REQUIRED)
     for target in deps['targets'].values():
         for library in target.values():
@@ -68,6 +84,8 @@ def package(root, published, nuget, destination):
         if rel not in allowed:
             raise ValueError(f'Arquivo inesperado na publicação: {rel}')
         data = safe_read(published, rel)
+        if rel == APP + '.deps.json' and data != deps_bytes:
+            raise ValueError('Manifesto de dependências mudou durante o empacotamento.')
         if rel in web_files and data != safe_read(root / APP, rel):
             raise ValueError(f'Asset diverge do fonte: {rel}')
         files['app/' + rel] = data
