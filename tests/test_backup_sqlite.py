@@ -37,6 +37,39 @@ class BackupTest(unittest.TestCase):
         )
         return destination
 
+    def test_restore_rejects_destination_inside_backup_without_modifying_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dbs = self.create_databases(root)
+            key = generate_key(root / "backup.key")
+            encrypted = backup(*dbs, root / "encrypted", key_file=key)
+            legacy = self.create_legacy_backup(dbs, root / "legacy")
+            for source, options in (
+                (encrypted, {"key_file": key}),
+                (legacy, {"allow_legacy_plaintext": True}),
+            ):
+                original = {member.name: digest(member) for member in source.iterdir()}
+                destinations = [source / "nested" / "recovery", source / "recovery"]
+                # A directory alias outside the source must not bypass containment.
+                if os.name == "posix":
+                    alias = root / (source.name + "-alias")
+                    alias.symlink_to(source, target_is_directory=True)
+                    destinations.append(alias / "recovery")
+                for destination in destinations:
+                    with self.subTest(source=source.name, destination=destination):
+                        with self.assertRaisesRegex(ValueError, "fora da origem"):
+                            restore(source, destination, **options)
+                        self.assertFalse(destination.exists())
+                        self.assertEqual(
+                            {member.name: digest(member) for member in source.iterdir()},
+                            original,
+                        )
+                recovered = restore(source, source / "unused-parent" / ".." / ".." / (source.name + "-recovered"), **options)
+                self.assertTrue((recovered / NAMES[0]).exists())
+                self.assertEqual(
+                    {member.name: digest(member) for member in source.iterdir()}, original
+                )
+
     def test_backup_restore_and_no_overwrite(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
