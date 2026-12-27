@@ -5,7 +5,7 @@
 - Diagnósticos de falhas do backup não exibem caminhos privados de bancos ou chaves.
 
 - O formulário de lançamentos preserva novos rascunhos durante salvamentos pendentes e ignora envios repetidos.
-- O pacote local recusa arquivos com múltiplos links físicos.
+- O pacote local recusa arquivos com múltiplos links físicos e alterações detectadas durante a leitura, inclusive divergência do manifesto de dependências durante o empacotamento.
 
 ## 1.1.0 – candidato local
 

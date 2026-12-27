@@ -1,8 +1,10 @@
+import hashlib
 import importlib.util
 import json
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 from pathlib import Path
 
@@ -11,6 +13,55 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 class LocalPackageTests(unittest.TestCase):
+    def test_safe_read_rejects_concurrent_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            original = root / "fixture.dll"
+            original.write_bytes(b"fictional payload")
+            actual_fstat = os.fstat
+            changed = False
+
+            def change_after_open(fd):
+                nonlocal changed
+                info = actual_fstat(fd)
+                if not changed:
+                    changed = True
+                    with original.open("ab") as stream:
+                        stream.write(b" changed")
+                return info
+
+            with patch.object(module.os, "fstat", side_effect=change_after_open):
+                with self.assertRaises(ValueError):
+                    module.safe_read(root, original.name)
+            self.assertTrue(changed)
+            self.assertEqual(original.read_bytes(), b"fictional payload changed")
+            self.assertEqual(module.safe_read(root, original.name), b"fictional payload changed")
+
+    @unittest.skipUnless(os.name == "posix", "Substituição de arquivo aberto POSIX")
+    def test_safe_read_rejects_path_replacement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            original = root / "fixture.dll"
+            replacement = root / "replacement.dll"
+            original.write_bytes(b"fictional payload")
+            replacement.write_bytes(b"new fictional data")
+            actual_fstat = os.fstat
+            changed = False
+
+            def replace_after_open(fd):
+                nonlocal changed
+                info = actual_fstat(fd)
+                if not changed:
+                    changed = True
+                    os.replace(replacement, original)
+                return info
+
+            with patch.object(module.os, "fstat", side_effect=replace_after_open):
+                with self.assertRaises(ValueError):
+                    module.safe_read(root, original.name)
+            self.assertTrue(changed)
+            self.assertEqual(original.read_bytes(), b"new fictional data")
+
     def test_reproducible_and_refuses_unexpected_data(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); pub = root / 'publish'; pub.mkdir()
@@ -25,7 +76,37 @@ class LocalPackageTests(unittest.TestCase):
             self.assertEqual(first.read_bytes(), second.read_bytes())
             with zipfile.ZipFile(first) as z:
                 self.assertIsNone(z.testzip()); self.assertIn('SHA256SUMS', z.namelist()); self.assertEqual(z.read('VERSION.txt'), b'1.0.0\n'); self.assertIn('app/wwwroot/index.html', z.namelist())
+            extracted = root / "extracted"
+            with zipfile.ZipFile(first) as archive:
+                archive.extractall(extracted)
+            for line in (extracted / "SHA256SUMS").read_text().splitlines():
+                expected, path = line.split("  ", 1)
+                self.assertEqual(hashlib.sha256((extracted / path).read_bytes()).hexdigest(), expected)
+            self.assertEqual((extracted / "app/ControladorGastos.dll").read_bytes(), b"fixture")
             with self.assertRaises(FileExistsError): module.package(root, pub, root / 'nuget', first)
+            # Detect a different dependency manifest between planning and collection.
+            dependency_file = pub / "ControladorGastos.deps.json"
+            original_deps = dependency_file.read_bytes()
+            actual_read = module.safe_read
+            reads = 0
+
+            def mutate_deps(base, rel):
+                nonlocal reads
+                data = actual_read(base, rel)
+                if base == pub and rel == dependency_file.name:
+                    reads += 1
+                    if reads == 1:
+                        dependency_file.write_bytes(data + b" ")
+                return data
+
+            with patch.object(module, "safe_read", side_effect=mutate_deps):
+                with self.assertRaises(ValueError):
+                    module.package(root, pub, root / "nuget", root / "manifest-changed.zip")
+            self.assertEqual(reads, 2)
+            self.assertFalse((root / "manifest-changed.zip").exists())
+            self.assertEqual(dependency_file.read_bytes(), original_deps + b" ")
+            dependency_file.write_bytes(original_deps)
+
             # An allowlisted file must never include bytes from an unrelated
             # file through an alias. All fixtures are synthetic and temporary.
             original = root / 'synthetic-private.txt'

@@ -68,7 +68,7 @@ administradores locais, processos da mesma conta, cópias antigas e backups em
 claro continuam podendo ler os registros. Use disco criptografado quando
 necessário e backups autenticados conforme o guia de recuperação.
 
-O pacote não contém bancos, segredos, XMLs fiscais, relatórios reais ou backups. A criação é exclusiva e o empacotador recusa arquivos fonte, de publicação e de avisos NuGet com links simbólicos ou múltiplos links físicos, inclusive pela inspeção do descritor aberto. Use diretórios de compilação, dependências e saída confiáveis; a checagem não isola trocas adversariais de caminhos.
+O pacote não contém bancos, segredos, XMLs fiscais, relatórios reais ou backups. A criação é exclusiva e o empacotador recusa arquivos fonte, de publicação e de avisos NuGet com links simbólicos ou múltiplos links físicos, inclusive pela inspeção do descritor aberto. A leitura compara identidade, tamanho, quantidade de links e metadados de modificação do descritor aberto antes/depois e da entrada atual do caminho; mudanças detectadas abortam a criação. O manifesto de dependências também deve permanecer igual entre a inspeção inicial e a coleta. Isso não bloqueia escritores externos nem garante visão atômica de todos os arquivos. Use diretórios de compilação, dependências e saída confiáveis; a checagem não isola trocas adversariais de caminhos.
 Use exclusivamente dados fictícios neste candidato. Os scripts de backup e
 relatórios offline ficam no projeto-fonte e não fazem parte do pacote web.
 

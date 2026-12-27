@@ -89,7 +89,9 @@ O [guia de instalação local](docs/INSTALACAO_LOCAL.md) descreve como criar e c
 um ZIP determinístico a partir de duas publicações .NET 8, extrair e executar
 sem misturar código com bancos de dados. O pacote contém somente os arquivos
 previstos pelo manifesto de execução e assets web, além dos avisos e inventário
-de dependências. O CI valida instalação isolada, autenticação (incluindo JWT residencial com emissor de teste) e persistência.
+de dependências. O empacotador rejeita mudanças detectadas na origem durante a
+leitura ou divergência do manifesto de dependências entre a inspeção e a coleta.
+O CI valida instalação isolada, autenticação (incluindo JWT residencial com emissor de teste) e persistência.
 Não é uma distribuição comercial aprovada: dados financeiros ativos não são
 criptografados, e os direitos de redistribuição dos componentes precisam de revisão.
 Consulte [histórico](CHANGELOG.md) e instruções de backup/retorno antes de atualizar.
@@ -129,6 +131,13 @@ flowchart TD
     B("Backup AES-GCM<br/>cópia SQLite limitada e sem retry indefinido · backup_sqlite.py")
     V("Verificação / recuperação<br/>membros exatos, sem links físicos múltiplos e integridade")
   end
+  subgraph PKG["Distribuição local (sem os bancos)"]
+    PUB("Publicação .NET e avisos NuGet")
+    PK("Empacotador · leitura verificada<br/>scripts/package_local.py")
+    ZIP("ZIP local · inventário e SHA256SUMS")
+    PUB -->|"inspeciona e coleta"| PK
+    PK -->|"publica somente se consistente"| ZIP
+  end
   W -->|"consulta e registra"| A
   S -->|"consulta"| A
   A -->|"modo local"| L
@@ -149,7 +158,7 @@ flowchart TD
   classDef c fill:#f1f3ff,stroke:#8b80ad,color:#222440
   classDef d fill:#e5f1e7,stroke:#72977b,color:#203925
   class W,S,A,L,J,PJ,C,R,H c
-  class PD,RD,CSV,PY,B,V d
+  class PD,RD,CSV,PY,B,V,PUB,PK,ZIP d
   style U fill:#e4e8fb,stroke:#9b8cba,color:#232642
   style P fill:#e4e8fb,stroke:#9b8cba,color:#232642
   style D fill:#e4e8fb,stroke:#9b8cba,color:#232642
