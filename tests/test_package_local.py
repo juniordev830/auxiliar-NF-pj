@@ -62,6 +62,71 @@ class LocalPackageTests(unittest.TestCase):
             self.assertTrue(changed)
             self.assertEqual(original.read_bytes(), b"new fictional data")
 
+    def test_package_rejects_member_changes_after_collection(self):
+        # A same-size update to a member already collected must not produce a
+        # hybrid artifact with files from different observed revisions.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pub = root / "publish"
+            pub.mkdir()
+            (pub / "ControladorGastos.dll").write_bytes(b"version-a")
+            (pub / "ControladorGastos.runtimeconfig.json").write_bytes(b"{}")
+            (pub / "ControladorGastos.deps.json").write_text(json.dumps({
+                "targets": {"fixture": {"ControladorGastos/1.0.0": {
+                    "runtime": {"ControladorGastos.dll": {}}}}},
+                "libraries": {"ControladorGastos/1.0.0": {"type": "project"},
+                              "Fixture/1.0.0": {"type": "package"}}
+            }))
+            web = pub / "wwwroot"
+            web.mkdir()
+            (web / "index.html").write_bytes(b"version-a")
+            source = root / "ControladorGastos/wwwroot"
+            source.mkdir(parents=True)
+            (source / "index.html").write_bytes(b"version-a")
+            (root / "CHANGELOG.md").write_text("fixture")
+            (root / "LICENSE").write_text("fixture")
+            (root / "docs").mkdir()
+            (root / "docs/INSTALACAO_LOCAL.md").write_text("fixture")
+            nuget = root / "nuget"
+            package_dir = nuget / "fixture/1.0.0"
+            package_dir.mkdir(parents=True)
+            nuspec = package_dir / "fixture.nuspec"
+            nuspec.write_bytes(b'<package><metadata><license type="expression">MIT</license></metadata></package>')
+            (package_dir / "NOTICE.txt").write_text("fixture")
+            actual_read = module.safe_read
+            cases = (
+                (pub / "ControladorGastos.dll", root, "CHANGELOG.md"),
+                (source / "index.html", root, "CHANGELOG.md"),
+                (nuspec, nuget, "fixture/1.0.0/NOTICE.txt"),
+            )
+            for index, (member, trigger_base, trigger_rel) in enumerate(cases):
+                with self.subTest(member=member.name):
+                    old_data = member.read_bytes()
+                    changed_data = old_data[:-1] + (b"b" if old_data[-1:] != b"b" else b"a")
+                    old_stat = member.stat()
+                    changed = False
+
+                    def mutate_after_collection(base, rel, *args, **kwargs):
+                        nonlocal changed
+                        data = actual_read(base, rel, *args, **kwargs)
+                        if base == trigger_base and rel == trigger_rel and not changed:
+                            member.write_bytes(changed_data)
+                            os.utime(member, ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns + 2_000_000_000))
+                            changed = True
+                        return data
+
+                    destination = root / f"mixed-{index}.zip"
+                    try:
+                        with patch.object(module, "safe_read", side_effect=mutate_after_collection):
+                            with self.assertRaisesRegex(ValueError, "entrada mudou"):
+                                module.package(root, pub, nuget, destination)
+                        self.assertTrue(changed)
+                        self.assertFalse(destination.exists())
+                        self.assertEqual(member.read_bytes(), changed_data)
+                        self.assertEqual(list(root.glob(".publish-*")), [])
+                    finally:
+                        member.write_bytes(old_data)
+
     def test_reproducible_and_refuses_unexpected_data(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); pub = root / 'publish'; pub.mkdir()
@@ -90,13 +155,14 @@ class LocalPackageTests(unittest.TestCase):
             actual_read = module.safe_read
             reads = 0
 
-            def mutate_deps(base, rel):
+            def mutate_deps(base, rel, *args, **kwargs):
                 nonlocal reads
-                data = actual_read(base, rel)
-                if base == pub and rel == dependency_file.name:
+                is_manifest = base == pub and rel == dependency_file.name
+                if is_manifest:
                     reads += 1
-                    if reads == 1:
-                        dependency_file.write_bytes(data + b" ")
+                data = actual_read(base, rel, *args, **kwargs)
+                if is_manifest and reads == 1:
+                    dependency_file.write_bytes(data + b" ")
                 return data
 
             with patch.object(module, "safe_read", side_effect=mutate_deps):

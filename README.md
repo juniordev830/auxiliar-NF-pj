@@ -91,6 +91,9 @@ sem misturar código com bancos de dados. O pacote contém somente os arquivos
 previstos pelo manifesto de execução e assets web, além dos avisos e inventário
 de dependências. O empacotador rejeita mudanças detectadas na origem durante a
 leitura ou divergência do manifesto de dependências entre a inspeção e a coleta.
+Antes de criar o ZIP, reconfere os metadados de todos os inputs coletados, inclusive
+assets-fonte e avisos NuGet, recusando alterações detectáveis em membros já lidos.
+A verificação é pontual, não uma captura transacional: use diretórios estáveis.
 O CI valida instalação isolada, autenticação (incluindo JWT residencial com emissor de teste) e persistência.
 Não é uma distribuição comercial aprovada: dados financeiros ativos não são
 criptografados, e os direitos de redistribuição dos componentes precisam de revisão.
@@ -133,10 +136,10 @@ flowchart TD
   end
   subgraph PKG["Distribuição local (sem os bancos)"]
     PUB("Publicação .NET e avisos NuGet")
-    PK("Empacotador · leitura verificada<br/>scripts/package_local.py")
+    PK("Empacotador · coleta e reconferência<br/>scripts/package_local.py")
     ZIP("ZIP local · inventário e SHA256SUMS")
     PUB -->|"inspeciona e coleta"| PK
-    PK -->|"publica somente se consistente"| ZIP
+    PK -->|"reconfere antes de criar o ZIP"| ZIP
   end
   W -->|"consulta e registra"| A
   S -->|"consulta"| A

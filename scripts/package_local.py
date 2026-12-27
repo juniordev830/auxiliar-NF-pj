@@ -22,13 +22,18 @@ def fingerprint(info):
             info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def safe_read(base, rel):
+def validated_path(base, rel):
     p = PurePosixPath(rel)
     if p.is_absolute() or '..' in p.parts or '\\' in rel:
         raise ValueError('Caminho de pacote inválido.')
     path = base.joinpath(*p.parts)
     if any(x.is_symlink() for x in (path, *path.parents) if x != base and base in x.parents) or not path.is_file():
         raise ValueError(f'Arquivo obrigatório inválido: {rel}')
+    return path
+
+
+def safe_read(base, rel, observed=None):
+    path = validated_path(base, rel)
     flags = os.O_RDONLY | getattr(os, 'O_BINARY', 0)
     flags |= getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
     with os.fdopen(os.open(path, flags), 'rb') as source:
@@ -41,15 +46,38 @@ def safe_read(base, rel):
             current = path.stat(follow_symlinks=False)
         except OSError:
             raise ValueError('Arquivo de entrada mudou durante a leitura.') from None
-        if (len(data) != info.st_size or fingerprint(info) != fingerprint(after)
-                or fingerprint(after) != fingerprint(current)):
+        stamp = fingerprint(info)
+        if (len(data) != info.st_size or stamp != fingerprint(after)
+                or stamp != fingerprint(current)):
             raise ValueError('Arquivo de entrada mudou durante a leitura.')
+        if observed is not None:
+            key = (base, rel)
+            if observed.setdefault(key, stamp) != stamp:
+                raise ValueError('Arquivo de entrada mudou durante a coleta.')
         return data
+
+
+def verify_collected_files(observed):
+    # Individual read checks cannot catch an earlier member changing while
+    # later DLLs, assets or notices are read. Verify all observed inputs
+    # before creating any ZIP. This is not an atomic filesystem snapshot.
+    for (base, rel), stamp in observed.items():
+        try:
+            current = validated_path(base, rel).stat(follow_symlinks=False)
+        except (OSError, ValueError):
+            raise ValueError('Arquivo de entrada mudou durante a coleta.') from None
+        if fingerprint(current) != stamp:
+            raise ValueError('Arquivo de entrada mudou durante a coleta.')
 
 
 def package(root, published, nuget, destination):
     root, published, nuget = map(Path.resolve, (root, published, nuget))
-    deps_bytes = safe_read(published, APP + '.deps.json')
+    observed = {}
+
+    def collect(base, rel):
+        return safe_read(base, rel, observed)
+
+    deps_bytes = collect(published, APP + '.deps.json')
     deps = json.loads(deps_bytes)
     allowed = set(REQUIRED)
     for target in deps['targets'].values():
@@ -83,10 +111,10 @@ def package(root, published, nuget, destination):
             continue
         if rel not in allowed:
             raise ValueError(f'Arquivo inesperado na publicação: {rel}')
-        data = safe_read(published, rel)
+        data = collect(published, rel)
         if rel == APP + '.deps.json' and data != deps_bytes:
             raise ValueError('Manifesto de dependências mudou durante o empacotamento.')
-        if rel in web_files and data != safe_read(root / APP, rel):
+        if rel in web_files and data != collect(root / APP, rel):
             raise ValueError(f'Asset diverge do fonte: {rel}')
         files['app/' + rel] = data
     if any('app/' + rel not in files for rel in REQUIRED | web_files):
@@ -96,9 +124,9 @@ def package(root, published, nuget, destination):
     if len(project_versions) != 1 or not re.fullmatch(r'\d+\.\d+\.\d+', project_versions[0]):
         raise ValueError('Versão de aplicação inválida.')
     files['VERSION.txt'] = (project_versions[0] + '\n').encode()
-    files['CHANGELOG.md'] = safe_read(root, 'CHANGELOG.md')
-    files['LICENSE'] = safe_read(root, 'LICENSE')
-    files['LEIA-ME.md'] = safe_read(root, 'docs/INSTALACAO_LOCAL.md')
+    files['CHANGELOG.md'] = collect(root, 'CHANGELOG.md')
+    files['LICENSE'] = collect(root, 'LICENSE')
+    files['LEIA-ME.md'] = collect(root, 'docs/INSTALACAO_LOCAL.md')
     inventory = []
     for identifier, metadata in sorted(deps['libraries'].items()):
         if metadata['type'] != 'package':
@@ -106,7 +134,7 @@ def package(root, published, nuget, destination):
         name, version = identifier.split('/')
         pkg = f'{name.lower()}/{version.lower()}'
         spec_name = name.lower() + '.nuspec'
-        data = safe_read(nuget, pkg + '/' + spec_name)
+        data = collect(nuget, pkg + '/' + spec_name)
         xml = ET.fromstring(data)
         license_node = xml.find('.//{*}license')
         url_node = xml.find('.//{*}licenseUrl')
@@ -115,12 +143,13 @@ def package(root, published, nuget, destination):
         prefix = 'licenses/' + pkg + '/'
         files[prefix + spec_name] = data
         if license_node is not None and license_node.get('type') == 'file':
-            files[prefix + declaration] = safe_read(nuget, pkg + '/' + declaration)
+            files[prefix + declaration] = collect(nuget, pkg + '/' + declaration)
         for notice in (nuget / pkg).iterdir():
             if notice.is_file() and NOTICE.fullmatch(notice.name):
-                files[prefix + notice.name] = safe_read(nuget, pkg + '/' + notice.name)
+                files[prefix + notice.name] = collect(nuget, pkg + '/' + notice.name)
     files['licenses/DEPENDENCIAS.txt'] = ('\n'.join(inventory) + '\n').encode()
     files['SHA256SUMS'] = ''.join(f'{hashlib.sha256(data).hexdigest()}  {name}\n' for name, data in sorted(files.items())).encode()
+    verify_collected_files(observed)
     fd, temporary = tempfile.mkstemp(prefix='.publish-', dir=destination.parent)
     try:
         with os.fdopen(fd, 'w+b') as stream:
