@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from backup_sqlite import backup, copy_sqlite, digest, restore, NAMES
+from backup_sqlite import backup, copy_sqlite, digest, restore, read_key, NAMES
 from backup_crypto import generate_key
 
 class BackupTest(unittest.TestCase):
@@ -69,6 +69,51 @@ class BackupTest(unittest.TestCase):
                 self.assertEqual(
                     {member.name: digest(member) for member in source.iterdir()}, original
                 )
+
+    def test_key_path_replacement_after_validation_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            original = generate_key(root / "original.key")
+            replacement = generate_key(root / "replacement.key")
+            expected = replacement.read_bytes()
+            real_open = os.open
+
+            def replace_key(path, flags, *args, **kwargs):
+                if Path(path) == original:
+                    os.replace(replacement, original)
+                return real_open(path, flags, *args, **kwargs)
+
+            with patch("backup_sqlite.os.open", side_effect=replace_key):
+                with self.assertRaisesRegex(ValueError, "alterado"):
+                    read_key(original)
+            self.assertEqual(original.read_bytes(), expected)
+
+    @unittest.skipUnless(os.name == "posix", "Substituição de arquivo aberto POSIX")
+    def test_changed_member_path_before_read_completion_is_rejected(self):
+        from backup_sqlite import open_backup_member
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            member = root / "fixture"
+            member.write_bytes(b"fictional data")
+            successor = root / "other"
+            successor.write_bytes(b"new fictional data")
+            with self.assertRaisesRegex(ValueError, "alterado"):
+                with open_backup_member(member) as stream:
+                    os.replace(successor, member)
+                    self.assertEqual(stream.read(), b"fictional data")
+            self.assertEqual(member.read_bytes(), b"new fictional data")
+
+    def test_member_append_during_read_is_rejected(self):
+        from backup_sqlite import open_backup_member
+        with tempfile.TemporaryDirectory() as directory:
+            member = Path(directory) / "fixture"
+            member.write_bytes(b"fictional data")
+            with self.assertRaisesRegex(ValueError, "alterado"):
+                with open_backup_member(member) as stream:
+                    self.assertEqual(stream.read(), b"fictional data")
+                    with member.open("ab") as writer:
+                        writer.write(b" changed")
+            self.assertEqual(member.read_bytes(), b"fictional data changed")
 
     def test_backup_restore_and_no_overwrite(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -240,12 +285,16 @@ class BackupTest(unittest.TestCase):
             real_fstat = os.fstat
             target_stat = target.stat()
 
+            target_checks = 0
+
             def initially_smaller(fd):
+                nonlocal target_checks
                 from types import SimpleNamespace
                 result = real_fstat(fd)
                 if (result.st_dev, result.st_ino) == (target_stat.st_dev, target_stat.st_ino):
-                    return SimpleNamespace(st_mode=result.st_mode, st_nlink=result.st_nlink,
-                                           st_size=limit)
+                    target_checks += 1
+                    if target_checks == 2:
+                        return SimpleNamespace(st_size=limit)
                 return result
 
             # Simulate a size check that becomes stale while the descriptor
@@ -254,6 +303,7 @@ class BackupTest(unittest.TestCase):
                     "backup_sqlite.os.fstat", side_effect=initially_smaller):
                 with self.assertRaisesRegex(ValueError, "Tamanho inválido"):
                     restore(saved, root / "over-limit", allow_legacy_plaintext=True)
+            self.assertEqual(target_checks, 2)
             self.assertFalse((root / "over-limit").exists())
             self.assertEqual(list(root.glob(".pj-temporario-*")), [])
             self.assertEqual(target.read_bytes(), original)

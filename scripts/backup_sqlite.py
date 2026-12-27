@@ -9,7 +9,7 @@ import shutil
 import sqlite3
 import stat
 import tempfile
-from contextlib import closing
+from contextlib import closing, contextmanager
 
 from backup_crypto import CHUNK_SIZE, KEY_SIZE, MAX_MEMBER_SIZE, decrypt_member, encrypt_member, generate_key
 
@@ -117,24 +117,39 @@ def backup(residential, pj, destination, *, key_file=None):
         shutil.rmtree(temp, ignore_errors=True)
     return destination
 
+def member_fingerprint(info):
+    # Windows path stat and descriptor stat may report different ctime
+    # semantics. Compare common identity and modification fields.
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink,
+            info.st_size, info.st_mtime_ns)
+
+
+@contextmanager
 def open_backup_member(path):
-    info = path.lstat()
-    if not stat.S_ISREG(info.st_mode):
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode):
         raise ValueError("Arquivo de backup ou chave não é regular.")
-    if info.st_nlink != 1:
+    if before.st_nlink != 1:
         raise ValueError("Arquivo de backup ou chave com múltiplos links físicos.")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-    descriptor = os.open(path, flags)
-    try:
-        info = os.fstat(descriptor)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode):
             raise ValueError("Arquivo de backup ou chave não é regular.")
         if info.st_nlink != 1:
             raise ValueError("Arquivo de backup ou chave com múltiplos links físicos.")
-        return os.fdopen(descriptor, "rb")
-    except BaseException:
-        os.close(descriptor)
-        raise
+        if member_fingerprint(before) != member_fingerprint(info):
+            raise ValueError("Arquivo de backup ou chave alterado durante a leitura.")
+        yield stream
+        after = os.fstat(stream.fileno())
+        try:
+            current = path.lstat()
+        except OSError:
+            raise ValueError("Arquivo de backup ou chave alterado durante a leitura.") from None
+        if (member_fingerprint(info) != member_fingerprint(after) or
+                info.st_ctime_ns != after.st_ctime_ns or
+                member_fingerprint(after) != member_fingerprint(current)):
+            raise ValueError("Arquivo de backup ou chave alterado durante a leitura.")
 
 
 def read_key(path):
