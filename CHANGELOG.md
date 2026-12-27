@@ -2,6 +2,8 @@
 
 ## Não publicado
 
+- O pacote local reconfere os metadados dos arquivos coletados antes de criar o ZIP, rejeitando alterações detectáveis em membros já lidos (DLL, assets-fonte e avisos NuGet).
+
 - A restauração recusa destinos dentro do backup, inclusive por aliases, antes de criar diretórios.
 
 - Diagnósticos de falhas do backup não exibem caminhos privados de bancos ou chaves.
