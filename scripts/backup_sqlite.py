@@ -181,6 +181,18 @@ def restore(source, destination, *, key_file=None, allow_legacy_plaintext=False)
     source = Path(source)
     if source.is_symlink() or not source.is_dir():
         raise ValueError("A origem deve ser um diretório de backup.")
+    # Publishing plaintext inside the source would invalidate the backup's
+    # closed member set. Resolve aliases and ".." before creating parents.
+    destination = Path(destination)
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError("O destino já existe; escolha um diretório novo.")
+    try:
+        destination = destination.resolve()
+        resolved_source = source.resolve()
+    except RuntimeError as error:
+        raise ValueError("Caminho de recuperação inválido.") from error
+    if destination.is_relative_to(resolved_source):
+        raise ValueError("Escolha um destino de recuperação fora da origem.")
     for name in NAMES:
         for suffix in ("-journal", "-wal", "-shm"):
             sidecar = source / (name + suffix)

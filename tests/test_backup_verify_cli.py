@@ -12,6 +12,35 @@ from backup_sqlite import backup, copy_sqlite, digest, NAMES
 from backup_crypto import generate_key
 
 class VerifyCliTest(unittest.TestCase):
+    def test_restore_refuses_nested_destination_without_disclosing_path(self):
+        script = Path(__file__).resolve().parents[1] / "scripts" / "backup_sqlite.py"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dbs = [root / name for name in NAMES]
+            for database, tables in zip(dbs, (("Pessoas", "Transacoes"), ("Lancamentos",))):
+                with closing(sqlite3.connect(database)) as db, db:
+                    for table in tables:
+                        db.execute(f"CREATE TABLE {table} (id INTEGER PRIMARY KEY)")
+            key = generate_key(root / "backup.key")
+            source = backup(*dbs, root / "SYNTHETIC_PRIVATE_PATH", key_file=key)
+            before = {p.name: digest(p) for p in source.iterdir()}
+            destination = source / "recovery"
+            command = [sys.executable, str(script)]
+            result = subprocess.run(command + [
+                "restore", "--origem", str(source), "--destino", str(destination),
+                "--chave-arquivo", str(key),
+            ], capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("fora da origem", result.stderr)
+            self.assertNotIn("SYNTHETIC_PRIVATE_PATH", result.stderr)
+            self.assertEqual(result.stdout, "")
+            self.assertFalse(destination.exists())
+            self.assertEqual({p.name: digest(p) for p in source.iterdir()}, before)
+            result = subprocess.run(command + [
+                "verify", "--origem", str(source), "--chave-arquivo", str(key),
+            ], capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_failure_diagnostics_do_not_reveal_private_paths(self):
         script = Path(__file__).resolve().parents[1] / "scripts" / "backup_sqlite.py"
         with tempfile.TemporaryDirectory() as directory:

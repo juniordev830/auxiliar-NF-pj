@@ -2,6 +2,8 @@
 
 ## Não publicado
 
+- A restauração recusa destinos dentro do backup, inclusive por aliases, antes de criar diretórios.
+
 - Diagnósticos de falhas do backup não exibem caminhos privados de bancos ou chaves.
 
 - O formulário de lançamentos preserva novos rascunhos durante salvamentos pendentes e ignora envios repetidos.
