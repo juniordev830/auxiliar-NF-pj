@@ -2,6 +2,14 @@
 
 ## Não publicado
 
+- O painel financeiro recusa respostas inconsistentes por período, datas, faixas, contagens e valores em centavos antes de exibir os resultados.
+
+- O painel cancela exportações CSV pendentes ao trocar de mês, iniciar outra exportação ou encerrar a sessão; o nome do arquivo identifica o mês consultado.
+
+- A verificação e a restauração reconferem o conjunto e os metadados de todos os membros antes de publicar, recusando alterações detectáveis depois da leitura individual e removendo a recuperação temporária.
+
+- A cópia offline recusa alterações detectáveis nos dois bancos de origem e seus arquivos WAL/journal antes de publicar, preservando os originais e eliminando a cópia temporária.
+
 - O pacote local reconfere os metadados dos arquivos coletados antes de criar o ZIP, rejeitando alterações detectáveis em membros já lidos (DLL, assets-fonte e avisos NuGet).
 
 - A restauração recusa destinos dentro do backup, inclusive por aliases, antes de criar diretórios.

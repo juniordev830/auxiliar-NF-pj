@@ -70,6 +70,45 @@ class BackupTest(unittest.TestCase):
                     {member.name: digest(member) for member in source.iterdir()}, original
                 )
 
+    def test_restore_rejects_member_changes_after_read(self):
+        from backup_sqlite import check
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dbs = self.create_databases(root)
+            key = generate_key(root / "backup.key")
+            source = backup(*dbs, root / "encrypted", key_file=key)
+            destination = root / "recovered"
+
+            def check_and_change(path, name, **kwargs):
+                check(path, name, **kwargs)
+                if name == NAMES[1]:
+                    with (source / (NAMES[0] + ".enc")).open("ab") as stream:
+                        stream.write(b"synthetic change")
+
+            with patch("backup_sqlite.check", side_effect=check_and_change):
+                with self.assertRaisesRegex(ValueError, "alterado"):
+                    restore(source, destination, key_file=key)
+            self.assertFalse(destination.exists())
+            self.assertEqual(list(root.glob(".pj-temporario-*")), [])
+
+    def test_restore_rejects_new_member_before_publication(self):
+        from backup_sqlite import check
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = self.create_legacy_backup(self.create_databases(root), root / "legacy")
+            destination = root / "recovered"
+
+            def check_and_add(path, name, **kwargs):
+                check(path, name, **kwargs)
+                if name == NAMES[1]:
+                    (source / "unexpected.txt").write_text("synthetic data")
+
+            with patch("backup_sqlite.check", side_effect=check_and_add):
+                with self.assertRaisesRegex(ValueError, "alterado"):
+                    restore(source, destination, allow_legacy_plaintext=True)
+            self.assertFalse(destination.exists())
+            self.assertEqual(list(root.glob(".pj-temporario-*")), [])
+
     def test_key_path_replacement_after_validation_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -114,6 +153,62 @@ class BackupTest(unittest.TestCase):
                     with member.open("ab") as writer:
                         writer.write(b" changed")
             self.assertEqual(member.read_bytes(), b"fictional data changed")
+
+    def test_backup_rejects_source_change_between_database_copies(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dbs = self.create_databases(root)
+            key = generate_key(root / "backup.key")
+            destination = root / "backup"
+            real_copy = copy_sqlite
+
+            def changed_copy(src, dst):
+                real_copy(src, dst)
+                if dst.name == NAMES[1]:
+                    with closing(sqlite3.connect(dbs[0])) as db, db:
+                        db.execute("INSERT INTO sample VALUES (42)")
+
+            with patch("backup_sqlite.copy_sqlite", side_effect=changed_copy):
+                with self.assertRaisesRegex(ValueError, "alterad"):
+                    backup(*dbs, destination, key_file=key)
+            self.assertFalse(destination.exists())
+            self.assertEqual(list(root.glob(".pj-temporario-*")), [])
+            with closing(sqlite3.connect(dbs[0])) as db:
+                self.assertEqual(db.execute("SELECT value FROM sample ORDER BY value").fetchall(), [(0,), (42,)])
+
+    @unittest.skipUnless(os.name == "posix", "Links simbólicos POSIX")
+    def test_backup_rejects_symbolic_wal_before_copy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dbs = self.create_databases(root)
+            key = generate_key(root / "backup.key")
+            fixture = root / "unrelated"
+            fixture.write_bytes(b"fixture")
+            Path(str(dbs[0]) + "-wal").symlink_to(fixture)
+            with self.assertRaisesRegex(ValueError, "auxiliar SQLite inválido"):
+                backup(*dbs, root / "backup", key_file=key)
+            self.assertEqual(fixture.read_bytes(), b"fixture")
+            self.assertFalse((root / "backup").exists())
+
+    def test_backup_rejects_wal_change_after_copy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dbs = self.create_databases(root)
+            key = generate_key(root / "backup.key")
+            with closing(sqlite3.connect(dbs[0])) as writer:
+                writer.execute("PRAGMA journal_mode=WAL")
+                writer.execute("INSERT INTO sample VALUES (12)")
+                writer.commit()
+                def changed_copy(src, dst):
+                    copy_sqlite(src, dst)
+                    if dst.name == NAMES[1]:
+                        writer.execute("INSERT INTO sample VALUES (42)")
+                        writer.commit()
+                with patch("backup_sqlite.copy_sqlite", side_effect=changed_copy):
+                    with self.assertRaisesRegex(ValueError, "alterad"):
+                        backup(*dbs, root / "backup", key_file=key)
+                self.assertFalse((root / "backup").exists())
+                self.assertEqual(writer.execute("SELECT value FROM sample ORDER BY value").fetchall(), [(0,), (12,), (42,)])
 
     def test_backup_restore_and_no_overwrite(self):
         with tempfile.TemporaryDirectory() as directory:

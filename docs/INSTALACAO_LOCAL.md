@@ -18,6 +18,8 @@ python3 scripts/package_local.py /tmp/auxiliar-publish "$NUGET_PACKAGES" /tmp/au
 
 Use diretórios novos e um destino ZIP inexistente. A lista de arquivos vem do
 manifesto de dependências e dos assets conhecidos; arquivos extras são recusados.
+A ausência de uma biblioteca de execução ou de um asset nativo declarado
+também impede a criação do ZIP, mesmo quando o DLL principal está presente.
 O único metadado opcional omitido é `ControladorGastos.staticwebassets.endpoints.json`,
 gerado pelo SDK 8.0.428: a aplicação usa `UseDefaultFiles` e `UseStaticFiles`,
 não `MapStaticAssets`. O arquivo nunca é lido ou incluído no ZIP; links simbólicos

@@ -127,6 +127,42 @@ class LocalPackageTests(unittest.TestCase):
                     finally:
                         member.write_bytes(old_data)
 
+    def test_declared_dependencies_are_required(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); pub = root / 'publish'; pub.mkdir()
+            (pub / 'ControladorGastos.dll').write_bytes(b'fixture')
+            (pub / 'ControladorGastos.runtimeconfig.json').write_bytes(b'{}')
+            (pub / 'ControladorGastos.deps.json').write_text(json.dumps({
+                'targets': {'fixture': {'ControladorGastos/1.0.0': {
+                    'runtime': {'ControladorGastos.dll': {}, 'Fixture.dll': {}},
+                    'runtimeTargets': {'runtimes/linux-x64/native/fixture.so': {'rid': 'linux-x64', 'assetType': 'native'}}
+                }}}, 'libraries': {'ControladorGastos/1.0.0': {'type': 'project'}}
+            }))
+            (root / 'ControladorGastos/wwwroot').mkdir(parents=True)
+            (root / 'CHANGELOG.md').write_text('fixture')
+            (root / 'LICENSE').write_text('fixture')
+            (root / 'docs').mkdir()
+            (root / 'docs/INSTALACAO_LOCAL.md').write_text('fixture')
+            dest = root / 'incomplete.zip'
+            dependencies = ('Fixture.dll', 'runtimes/linux-x64/native/fixture.so')
+            for dependency in dependencies:
+                file = pub / dependency
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b'fixture')
+            for missing in dependencies:
+                with self.subTest(missing=missing):
+                    file = pub / missing
+                    file.unlink()
+                    with self.assertRaisesRegex(ValueError, 'Publicação incompleta'):
+                        module.package(root, pub, root / 'nuget', dest)
+                    self.assertFalse(dest.exists())
+                    file.write_bytes(b'fixture')
+            module.package(root, pub, root / 'nuget', dest)
+            with zipfile.ZipFile(dest) as archive:
+                self.assertIsNone(archive.testzip())
+                self.assertIn('app/Fixture.dll', archive.namelist())
+                self.assertIn('app/runtimes/linux-x64/native/fixture.so', archive.namelist())
+
     def test_reproducible_and_refuses_unexpected_data(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); pub = root / 'publish'; pub.mkdir()

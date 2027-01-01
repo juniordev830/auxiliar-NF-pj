@@ -1,7 +1,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const {localDate,latestRequest}=globalThis.PjUtils;
-  const {periodQuery,money,dayRows,bucketRows}=globalThis.FinanceiroUtils;
+  const {periodQuery,money,dayRows,bucketRows,validateReports}=globalThis.FinanceiroUtils;
   const requests=latestRequest();
   let token='', timer;
   $('month').value=localDate().slice(0,7);
@@ -27,11 +27,13 @@
       return response.json();
     }
     try{
-      const month=periodQuery($('month').value);
+      const selectedMonth=$('month').value, reference=$('reference').value;
+      const month=periodQuery(selectedMonth);
       if(!$('reference').value||!$('reference').checkValidity()) throw new Error('Selecione uma data de referência válida.');
-      const due=new URLSearchParams({referencia:$('reference').value});
+      const due=new URLSearchParams({referencia:reference});
       const [cash,bills]=await Promise.all([get('/api/pj/fluxo-caixa?'+month),get('/api/pj/contas-a-vencer?'+due)]);
       if(!current.current())return;
+      validateReports(cash,bills,selectedMonth,reference);
       for(const [id,value] of [['income',cash.receitas],['expense',cash.despesas],['balance',cash.saldo],['receivable',bills.aReceber],['payable',bills.aPagar]]) $(id).textContent=money(value);
       $('count').textContent=String(cash.quantidade);
       render('days',dayRows(cash.dias));render('buckets',bucketRows(bills.faixas));
