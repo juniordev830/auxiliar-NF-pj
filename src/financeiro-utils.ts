@@ -47,7 +47,62 @@
     ]);
   }
 
-  const api = { periodQuery, dateLabel, money, dayRows, bucketRows };
+  // Reject inconsistent API representations before presenting any totals.
+  // Bound the amount to a range in which adjacent cent values stay distinct.
+  function invalid(): never { throw new Error("Relatórios inconsistentes. Atualize a consulta."); }
+  function object(value: unknown): Record<string, unknown> {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
+    return value as Record<string, unknown>;
+  }
+  function cents(value: unknown, signed = false): number {
+    if (typeof value !== "number" || !Number.isFinite(value) ||
+        Math.abs(value) > 10_000_000_000_000 || (!signed && value < 0)) return invalid();
+    const n = Math.round(value * 100);
+    if (!Number.isSafeInteger(n) || n / 100 !== value) return invalid();
+    return n;
+  }
+  function count(value: unknown): number {
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0 || value > 2_147_483_647) return invalid();
+    return value;
+  }
+  function validateReports(cashValue: unknown, billsValue: unknown, month: string, reference: string): void {
+    const cash = object(cashValue), bills = object(billsValue);
+    const period = periodQuery(month);
+    const year = Number(period.get("ano")), mon = Number(period.get("mes"));
+    if (cash.ano !== year || cash.mes !== mon || bills.referencia !== reference ||
+        !Array.isArray(cash.dias) || !Array.isArray(bills.faixas) ||
+        cash.dias.length > 31 || bills.faixas.length !== Object.keys(labels).length) invalid();
+
+    function reconcile(rows: unknown[], names: [string, string, string], totals: Record<string, unknown>,
+                       identity: (row: Record<string, unknown>) => string, totalSaldo?: string) {
+      const seen = new Set<string>();
+      let income = 0, expense = 0, items = 0;
+      for (const value of rows) {
+        const row = object(value), key = identity(row);
+        if (seen.has(key)) invalid();
+        seen.add(key);
+        const i = cents(row[names[0]]), e = cents(row[names[1]]), n = count(row.quantidade);
+        if (cents(row[names[2]], true) !== i - e || (n === 0 && (i !== 0 || e !== 0))) invalid();
+        income += i; expense += e; items += n;
+        if (![income, expense, items].every(Number.isSafeInteger)) invalid();
+      }
+      if (income !== cents(totals[names[0]]) || expense !== cents(totals[names[1]]) ||
+          items !== count(totals.quantidade) || (totalSaldo && cents(totals[totalSaldo], true) !== income - expense)) invalid();
+    }
+    reconcile(cash.dias, ["receitas", "despesas", "saldo"], cash, row => {
+      if (typeof row.data !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.data) ||
+          !row.data.startsWith(month + "-") || count(row.quantidade) < 1) return invalid();
+      const day = Number(row.data.slice(8));
+      if (day < 1 || day > new Date(Date.UTC(year, mon, 0)).getUTCDate()) return invalid();
+      return row.data;
+    }, "saldo");
+    reconcile(bills.faixas, ["aReceber", "aPagar", "saldoPrevisto"], bills, row => {
+      if (typeof row.nome !== "string" || !Object.hasOwn(labels, row.nome)) return invalid();
+      return row.nome;
+    });
+  }
+
+  const api = { periodQuery, dateLabel, money, dayRows, bucketRows, validateReports };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else (root as typeof globalThis & { FinanceiroUtils: typeof api }).FinanceiroUtils = api;
 })(globalThis);

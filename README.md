@@ -31,7 +31,7 @@ Sistema local de gestão financeira para profissionais PJ, freelancers e pequena
 - Resumo mensal com saldo previsto, saldo realizado, valores a receber e a pagar.
 - Consultas por API do [fluxo de caixa realizado pela data de pagamento](docs/FLUXO_CAIXA.md) e das [contas a vencer por data de referência](docs/CONTAS_A_VENCER.md), independentemente da competência.
 - Registro e reabertura de pagamentos.
-- Exportação dos lançamentos em CSV.
+- Exportação dos lançamentos em CSV do mês selecionado, com mês no nome do arquivo. Alterar o período, iniciar outra exportação ou encerrar a sessão cancela o download pendente; arquivos já baixados continuam no dispositivo.
 
 #### Painel web
 
@@ -73,7 +73,7 @@ Sistema local de gestão financeira para profissionais PJ, freelancers e pequena
 
 - Bancos SQLite independentes para os módulos PJ e residencial.
 - Migração automática do esquema na inicialização.
-- Backup manual e recuperação em destino separado; a cópia offline aborta em caso de bloqueio SQLite em vez de aguardar indefinidamente.
+- Backup manual e recuperação em destino separado; a cópia offline aborta em caso de bloqueio SQLite ou alteração detectável nos bancos de origem e arquivos WAL/journal, sem publicar o destino.
 - Criptografia AES-256-GCM obrigatória para novos backups; a chave deve ser guardada separadamente.
 - Scripts de diagnóstico e inicialização no Windows.
 - Testes em C#, Python e Swift.
@@ -88,7 +88,7 @@ Na lista do painel PJ, use **Duplicar** para reaproveitar a descrição, o tipo,
 O [guia de instalação local](docs/INSTALACAO_LOCAL.md) descreve como criar e conferir
 um ZIP determinístico a partir de duas publicações .NET 8, extrair e executar
 sem misturar código com bancos de dados. O pacote contém somente os arquivos
-previstos pelo manifesto de execução e assets web, além dos avisos e inventário
+previstos pelo manifesto de execução e assets web (todos os membros declarados são obrigatórios), além dos avisos e inventário
 de dependências. O empacotador rejeita mudanças detectadas na origem durante a
 leitura ou divergência do manifesto de dependências entre a inspeção e a coleta.
 Antes de criar o ZIP, reconfere os metadados de todos os inputs coletados, inclusive
@@ -114,7 +114,7 @@ Consulte [histórico](CHANGELOG.md) e instruções de backup/retorno antes de at
 ```mermaid
 flowchart TD
   subgraph U["Interfaces"]
-    W("Painéis PJ<br/>Sessão e rascunhos locais · wwwroot")
+    W("Painéis PJ<br/>Sessão, rascunhos, exportação cancelável<br/>e conciliação da resposta · wwwroot")
     S("CLI residencial<br/>swift-client")
   end
   subgraph P["Servidor local .NET 8"]
@@ -131,12 +131,12 @@ flowchart TD
     RD[("SQLite residencial")]
     CSV("CSV")
     PY("Relatório HTML<br/>relatorios")
-    B("Backup AES-GCM<br/>cópia limitada; restauração fora da origem · backup_sqlite.py")
+    B("Backup AES-GCM<br/>cópia limitada; origem revalidada; restauração externa · backup_sqlite.py")
     V("Verificação / recuperação<br/>membros exatos, sem links físicos múltiplos e integridade")
   end
   subgraph PKG["Distribuição local (sem os bancos)"]
     PUB("Publicação .NET e avisos NuGet")
-    PK("Empacotador · coleta e reconferência<br/>scripts/package_local.py")
+    PK("Empacotador · completude, coleta e reconferência<br/>scripts/package_local.py")
     ZIP("ZIP local · inventário e SHA256SUMS")
     PUB -->|"inspeciona e coleta"| PK
     PK -->|"reconfere antes de criar o ZIP"| ZIP
@@ -153,7 +153,8 @@ flowchart TD
   C -->|"agrega"| PD
   R -->|"escopo da requisição"| H
   H -->|"lê e grava"| RD
-  PJ -->|"exporta"| CSV
+  PJ -->|"exporta mês"| CSV
+  W -->|"baixa somente solicitação atual"| CSV
   CSV -->|"processa localmente"| PY
   PD -->|"cópia com API parada"| B
   RD -->|"cópia com API parada"| B
@@ -230,7 +231,7 @@ O endpoint [de saúde](http://127.0.0.1:5000/api/health) retorna `{"status":"ok"
 
 No Windows, execute `scripts\\iniciar-local.cmd` a partir da raiz, em CMD ou PowerShell. O script verifica o SDK .NET 8, restaura dependências, gera tokens efêmeros e inicia a API sem alterar a política de execução do PowerShell. Consulte o [guia de recuperação](docs/BACKUP_E_RECUPERACAO.md) para fazer backup dos bancos antes de qualquer migração.
 
-O guia explica como gerar a chave de 32 bytes e criar backups autenticados AES-256-GCM. Backups antigos sem criptografia só podem ser verificados ou restaurados com uma opção explícita de compatibilidade e não devem ser considerados autenticados. A recuperação ocorre em um destino novo, fora do diretório de backup (inclusive quando um caminho indireto aponta para ele), sem substituir os bancos originais. A verificação rejeita bancos com tabelas do outro domínio (residencial/PJ), mesmo que as tabelas esperadas estejam presentes, e manifestos com chaves JSON repetidas, campos inesperados ou estrutura inválida. Na criação, a contagem lógica de páginas SQLite (inclusive WAL) é comparada ao limite do formato, antes e durante a cópia incremental, e o tamanho do arquivo temporário é conferido antes de cifrar. A recusa não publica o destino; o limite não reserva espaço em disco. Os bancos legados em claro têm o mesmo limite por membro do formato criptografado (64 GiB menos 32 bytes), aplicado antes e durante a cópia. Os bancos de origem, a chave e os membros do backup não podem ter múltiplos links físicos. Trocas detectáveis do caminho ou alterações de metadados enquanto lemos a chave ou membros da cópia provocam recusa, antes de publicar o destino; isso não é uma garantia de snapshot atômico. O diretório deve conter exatamente os três membros esperados do formato escolhido; arquivos adicionais, inclusive cópias em claro ou chaves colocadas junto ao backup, são recusados sem imprimir seus nomes. As mensagens de falha de acesso ou integridade do utilitário de backup descrevem a operação sem imprimir caminhos de arquivos privados. Proteja o diretório recuperado, pois seus arquivos ficam em claro. A criptografia de backup não significa que os bancos ativos estejam criptografados. No Linux, o processo restringe a máscara de criação de arquivos antes de abrir o SQLite, evitando permissões de grupo/outros em novos bancos. Dados legados e ACLs Windows exigem configuração explícita; veja [instalação local](docs/INSTALACAO_LOCAL.md).
+O guia explica como gerar a chave de 32 bytes e criar backups autenticados AES-256-GCM. Backups antigos sem criptografia só podem ser verificados ou restaurados com uma opção explícita de compatibilidade e não devem ser considerados autenticados. A recuperação ocorre em um destino novo, fora do diretório de backup (inclusive quando um caminho indireto aponta para ele), sem substituir os bancos originais. A verificação rejeita bancos com tabelas do outro domínio (residencial/PJ), mesmo que as tabelas esperadas estejam presentes, e manifestos com chaves JSON repetidas, campos inesperados ou estrutura inválida. Na criação, a contagem lógica de páginas SQLite (inclusive WAL) é comparada ao limite do formato, antes e durante a cópia incremental, e o tamanho do arquivo temporário é conferido antes de cifrar. A recusa não publica o destino; o limite não reserva espaço em disco. Os bancos legados em claro têm o mesmo limite por membro do formato criptografado (64 GiB menos 32 bytes), aplicado antes e durante a cópia. Os bancos de origem, a chave e os membros do backup não podem ter múltiplos links físicos. Trocas detectáveis do caminho ou alterações de metadados enquanto lemos a chave ou membros da cópia provocam recusa, antes de publicar o destino; isso não é uma garantia de snapshot atômico. Na verificação e na restauração, o conjunto de membros, a identidade e os metadados de todo o diretório são conferidos novamente imediatamente antes de publicar; alterações detectáveis em membros já lidos, inclusive inclusão de outro arquivo, provocam recusa e limpeza dos temporários. Mantenha a origem estável e privada durante a operação. O diretório deve conter exatamente os três membros esperados do formato escolhido; arquivos adicionais, inclusive cópias em claro ou chaves colocadas junto ao backup, são recusados sem imprimir seus nomes. As mensagens de falha de acesso ou integridade do utilitário de backup descrevem a operação sem imprimir caminhos de arquivos privados. Proteja o diretório recuperado, pois seus arquivos ficam em claro. A criptografia de backup não significa que os bancos ativos estejam criptografados. No Linux, o processo restringe a máscara de criação de arquivos antes de abrir o SQLite, evitando permissões de grupo/outros em novos bancos. Dados legados e ACLs Windows exigem configuração explícita; veja [instalação local](docs/INSTALACAO_LOCAL.md).
 
 ## API
 
@@ -275,7 +276,7 @@ Acesso ausente ou inválido retorna 401; um leitor tentando escrever recebe 403.
 
 Os bancos `controlador-gastos.db` e `auxiliar-pj.db` são independentes; não há transferência automática de dados residenciais para PJ. As migrações do EF Core são aplicadas na inicialização. Antes de atualizar, pare o servidor e faça backup dos dois bancos (e de eventuais arquivos auxiliares SQLite); confira os dados após reiniciar. Não exclua o banco para resolver falhas. Use o [guia de backup e recuperação](docs/BACKUP_E_RECUPERACAO.md).
 
-O resumo PJ usa competência, não a data do movimento bancário. O saldo realizado considera os lançamentos da competência com data de pagamento preenchida; o atraso usa a data UTC do servidor.
+O painel de fluxo de caixa valida os períodos, faixas, datas, centavos e totais da resposta antes de exibir os relatórios; se houver divergência, oculta os resultados e solicita atualização. A validação local limita valores a R$ 10 trilhões para preservar distinção entre centavos e não comprova a correção dos registros do servidor. O resumo PJ usa competência, não a data do movimento bancário. O saldo realizado considera os lançamentos da competência com data de pagamento preenchida; o atraso usa a data UTC do servidor.
 
 ## Relatórios e testes
 

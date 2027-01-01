@@ -17,6 +17,7 @@
     const anterior = $("anterior");
     const proximo = $("proximo");
     const loads = latestRequest();
+    const exports = latestRequest();
     periodo.value = localDate().slice(0, 7);
     competencia.value = localDate();
     let page = 1;
@@ -60,6 +61,7 @@
         accessToken = "";
         sessionVersion++;
         loads.cancel();
+        exports.cancel();
         clearTimeout(sessionTimer);
         accessTokenInput.value = "";
         clearData();
@@ -313,13 +315,17 @@
             notify("Informe o token antes de exportar.", true);
             return;
         }
-        const version = sessionVersion;
+        const selectedMonth = periodo.value;
+        const selected = period();
+        const exportRequest = exports.begin();
+        const stillCurrent = () => exportRequest.current() && periodo.value === selectedMonth;
         try {
             touchSession();
-            const response = await fetch(`/api/pj/exportar.csv?${period()}`, {
+            const response = await fetch(`/api/pj/exportar.csv?${selected}`, {
+                signal: exportRequest.signal,
                 headers: { Authorization: `Bearer ${accessToken}` },
             });
-            if (version !== sessionVersion)
+            if (!stillCurrent())
                 return;
             if (response.status === 401) {
                 logout("Token inválido.");
@@ -329,23 +335,32 @@
                 throw new Error(`Exportação não autorizada (${response.status}).`);
             }
             const blob = await response.blob();
-            if (version !== sessionVersion)
+            if (!stillCurrent())
                 return;
             const fileUrl = URL.createObjectURL(blob);
             const anchor = document.createElement("a");
-            anchor.href = fileUrl;
-            anchor.download = "lancamentos-pj.csv";
-            document.body.append(anchor);
-            anchor.click();
-            anchor.remove();
-            setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
+            try {
+                anchor.href = fileUrl;
+                anchor.download = `lancamentos-pj-${selectedMonth}.csv`;
+                document.body.append(anchor);
+                anchor.click();
+            }
+            finally {
+                try {
+                    anchor.remove();
+                }
+                finally {
+                    setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
+                }
+            }
         }
         catch (error) {
-            if (version === sessionVersion)
+            if (stillCurrent())
                 notify(error instanceof Error ? error.message : "Falha ao exportar.", true);
         }
     });
     periodo.addEventListener("change", () => {
+        exports.cancel();
         page = 1;
         void load();
     });

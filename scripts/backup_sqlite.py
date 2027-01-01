@@ -91,6 +91,29 @@ def publish(temp, destination):
         shutil.rmtree(destination)
         raise
 
+def source_fingerprint(path):
+    # SQLite readers may update shared-memory bookkeeping; the database and
+    # transaction-bearing WAL/journal files must remain stable during an
+    # offline two-database backup. This detects observable changes, not an
+    # atomic transaction spanning both databases.
+    fingerprints = []
+    for suffix in ("", "-wal", "-journal"):
+        member = Path(str(path) + suffix)
+        try:
+            info = member.lstat()
+        except FileNotFoundError:
+            if not suffix:
+                raise ValueError("Banco de origem indisponível.") from None
+            fingerprints.append(None)
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("Banco de origem ou arquivo auxiliar SQLite inválido.")
+        if info.st_nlink != 1:
+            raise ValueError("Banco de origem ou arquivo auxiliar SQLite com múltiplos links físicos.")
+        fingerprints.append((member_fingerprint(info), info.st_ctime_ns))
+    return tuple(fingerprints)
+
+
 def backup(residential, pj, destination, *, key_file=None):
     sources = [Path(residential), Path(pj)]
     if sources[0].resolve() == sources[1].resolve():
@@ -100,6 +123,7 @@ def backup(residential, pj, destination, *, key_file=None):
     if key_file is None:
         raise ValueError("Backups novos exigem criptografia. Informe --chave-arquivo.")
     key = read_key(key_file)
+    initial = [source_fingerprint(source) for source in sources]
     destination, temp = prepare(destination)
     try:
         manifest = {"version": 2, "files": {}}
@@ -112,6 +136,8 @@ def backup(residential, pj, destination, *, key_file=None):
             plain = temp / name
             encrypt_member(plain, temp / (name + ".enc"), key, name)
             plain.unlink()
+        if initial != [source_fingerprint(source) for source in sources]:
+            raise ValueError("Banco de origem alterado durante a cópia. Pare a aplicação e tente novamente.")
         publish(temp, destination)
     finally:
         shutil.rmtree(temp, ignore_errors=True)
@@ -227,15 +253,23 @@ def restore(source, destination, *, key_file=None, allow_legacy_plaintext=False)
     # successful encrypted verification must not hide leftover plaintext files
     # or a key stored alongside the encrypted data.
     expected = {name + (".enc" if key else "") for name in (*NAMES, "manifest.json")}
-    found = set()
-    with os.scandir(source) as entries:
-        for entry in entries:
-            if entry.name not in expected:
-                raise ValueError("Diretório de backup contém membros inesperados; confira a origem.")
-            found.add(entry.name)
-    missing = expected - found
-    if missing:
-        raise ValueError("Arquivo de backup ausente: " + ", ".join(sorted(missing)))
+    def snapshot():
+        directory_info = source.lstat()
+        if not stat.S_ISDIR(directory_info.st_mode):
+            raise ValueError("A origem deve ser um diretório de backup.")
+        found = {}
+        with os.scandir(source) as entries:
+            for entry in entries:
+                if entry.name not in expected:
+                    raise ValueError("Diretório de backup contém membros inesperados; confira a origem.")
+                info = entry.stat(follow_symlinks=False)
+                found[entry.name] = (member_fingerprint(info), info.st_ctime_ns)
+        missing = expected - found.keys()
+        if missing:
+            raise ValueError("Arquivo de backup ausente: " + ", ".join(sorted(missing)))
+        return (member_fingerprint(directory_info), directory_info.st_ctime_ns, found)
+
+    initial = snapshot()
 
     destination, temp = prepare(destination)
     try:
@@ -271,6 +305,14 @@ def restore(source, destination, *, key_file=None, allow_legacy_plaintext=False)
             if digest(staged) != files[name]:
                 raise ValueError(f"Checksum inválido: {name}")
             check(staged, name, immutable=True)
+        # Per-member checks alone cannot detect changes to a member
+        # already read while a later member is being validated.
+        try:
+            unchanged = initial == snapshot()
+        except (OSError, ValueError):
+            unchanged = False
+        if not unchanged:
+            raise ValueError("Diretório de backup alterado durante a recuperação.")
         publish(temp, destination)
     finally:
         shutil.rmtree(temp, ignore_errors=True)

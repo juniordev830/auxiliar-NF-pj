@@ -117,7 +117,7 @@ def package(root, published, nuget, destination):
         if rel in web_files and data != collect(root / APP, rel):
             raise ValueError(f'Asset diverge do fonte: {rel}')
         files['app/' + rel] = data
-    if any('app/' + rel not in files for rel in REQUIRED | web_files):
+    if any('app/' + rel not in files for rel in allowed):
         raise ValueError('Publicação incompleta.')
     project_versions = [key.split('/', 1)[1] for key, val in deps['libraries'].items()
                         if val['type'] == 'project' and key.startswith(APP + '/')]

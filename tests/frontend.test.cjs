@@ -187,3 +187,58 @@ test('duplicar não herda versão; editar e registrar pagamento enviam a versão
   assert.equal(get('form-title').textContent,'Duplicar lançamento');
   deferredWrite=undefined;
 });
+
+test('CSV: mudança de período, nova exportação e logout invalidam downloads pendentes', async () => {
+  const vm = require('node:vm');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const elements = new Map(), exports = [], downloads = [], revoked = [];
+  const timers = [];
+  class Element {
+    constructor(){this.value='';this.textContent='';this.children=[];this.events={};}
+    addEventListener(type, fn){this.events[type]=fn;}
+    append(...nodes){this.children.push(...nodes);}
+    replaceChildren(...nodes){this.children=nodes;}
+    reset(){}
+    remove(){}
+    click(){if(this.download) downloads.push(this.download); else return this.events.click?.({preventDefault(){}});}
+  }
+  const get = id => {if(!elements.has(id)) elements.set(id,new Element()); return elements.get(id);};
+  const fetch = (url, options={}) => {
+    if(url.includes('/exportar.csv')) return new Promise(resolve=>exports.push({url,options,resolve}));
+    return Promise.resolve({ok:true,status:200,json:async()=>url.includes('/resumo')?{quantidadeAtrasada:0}:{total:0,items:[]}});
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../ControladorGastos/wwwroot/js/app.js'),'utf8'),{
+    document:{getElementById:get,createElement:()=>new Element(),body:new Element()},
+    PjUtils:{localDate:()=> '2026-11-30',latestRequest},fetch,URLSearchParams,DOMException,Intl,
+    URL:{createObjectURL:()=> 'blob:test',revokeObjectURL:url=>revoked.push(url)},
+    setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout:()=>{},confirm:()=>true
+  });
+  get('access-token').value='synthetic-token';get('authorize').click();
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  await tick();
+  const first=get('exportar').click();
+  get('periodo').value='2026-12';get('periodo').events.change();
+  assert.equal(exports[0].options.signal?.aborted,true);
+  exports[0].resolve({ok:true,status:200,blob:async()=>({})});
+  await first;
+  assert.deepEqual(downloads,[]);
+  const second=get('exportar').click();
+  const third=get('exportar').click();
+  assert.equal(exports[1].options.signal.aborted,true);
+  exports[1].resolve({ok:true,status:200,blob:async()=>({})});
+  exports[2].resolve({ok:true,status:200,blob:async()=>({})});
+  await Promise.all([second,third]);
+  assert.deepEqual(downloads,['lancamentos-pj-2026-12.csv']);
+  timers.at(-1)();
+  assert.deepEqual(revoked,['blob:test']);
+  const fourth=get('exportar').click();
+  let finishBlob;
+  exports[3].resolve({ok:true,status:200,blob:()=>new Promise(resolve=>{finishBlob=resolve;})});
+  await tick();
+  get('logout').click();
+  assert.equal(exports[3].options.signal.aborted,true);
+  finishBlob({});
+  await fourth;
+  assert.equal(downloads.length,1);
+});
